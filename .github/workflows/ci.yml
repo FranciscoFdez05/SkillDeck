@@ -20,27 +20,13 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
 
-  # Con una etiqueta, además crea la release en borrador: se revisa y se publica a mano.
   package:
     if: github.event_name == 'push'
-    needs: test
     runs-on: windows-latest
-    permissions:
-      contents: write
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
-
-      - name: Comprobar la versión y preparar la descripción
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: pwsh
-        run: |
-          $version = $env:GITHUB_REF_NAME.Substring(1)
-          $current = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
-          if ($version -ne $current) { throw "La etiqueta es $version y Cargo.toml dice $current." }
-          ./scripts/release-notes.ps1 -Version $version -OutFile "$env:RUNNER_TEMP\notes.md"
-          "VERSION=$version" >> $env:GITHUB_ENV
 
       - name: Preparar Rust e Inno Setup
         shell: pwsh
@@ -66,11 +52,31 @@ jobs:
           path: target/dist/
           if-no-files-found: error
 
+  # Crea la release en borrador: se revisa y se publica a mano.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test, package]
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: SkillDeck
+          path: dist
+
       - name: Crear el borrador
-        if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         run: |
-          $files = @(Get-ChildItem target/dist -File | Where-Object { $_.Name -like "SkillDeck-$env:VERSION-win-*.exe" -or $_.Name -eq 'SHA256SUMS' })
+          $version = $env:GITHUB_REF_NAME.Substring(1)
+          $current = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+          if ($version -ne $current) { throw "La etiqueta es $version y Cargo.toml dice $current." }
+          $files = @(Get-ChildItem dist -File | Where-Object { $_.Name -like "SkillDeck-$version-win-*.exe" -or $_.Name -eq 'SHA256SUMS' })
           if ($files.Count -ne 7) { throw "Se esperaban 6 ejecutables y SHA256SUMS: $($files.Name -join ', ')" }
-          gh release create $env:GITHUB_REF_NAME $files.FullName --draft --verify-tag --title "SkillDeck $env:VERSION" --notes-file "$env:RUNNER_TEMP\notes.md"
+          ./scripts/release-notes.ps1 -Version $version -OutFile notes.md
+          gh release create $env:GITHUB_REF_NAME $files.FullName --draft --verify-tag --title "SkillDeck $version" --notes-file notes.md
           exit $LASTEXITCODE

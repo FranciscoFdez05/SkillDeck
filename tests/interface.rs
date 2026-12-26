@@ -589,11 +589,11 @@ fn survivesAnUnwritableDataFolder() {
     fs::remove_dir_all(fixture.path("data")).unwrap();
     fixture.write("data", "aquí no cabe una carpeta");
     let mut harness = fixture.open(1000.0, 700.0, false);
-    let star =
-        |harness: &Harness<'static, App>| harness.query_all_by_label("Marcar como favorita").next().is_some();
+    // Sin configuración, el idioma es el del sistema.
+    let spanish = Config::default().language == Language::Spanish;
+    let label = if spanish { "Marcar como favorita" } else { "Add to favorites" };
     openMenu(&mut harness, "/revisar-textos");
-    assert!(star(&harness));
-    harness.get_all_by_label_contains("Marcar como favorita").last().unwrap().click();
+    harness.get_all_by_label_contains(label).last().unwrap().click();
     harness.run_steps(3);
     assert!(harness.query_by_label_contains("data").is_some(), "falta el aviso");
 }
