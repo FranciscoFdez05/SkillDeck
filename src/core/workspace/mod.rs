@@ -12,8 +12,10 @@ use crate::core::storage::backup;
 use crate::core::storage::files;
 use crate::core::storage::line_endings::restoreLineEndings;
 
+mod history;
 mod level;
 
+pub use history::versionText;
 pub use level::Level;
 
 pub type TrashFn = fn(&Path) -> Result<(), String>;
@@ -26,10 +28,6 @@ pub struct Workspace {
 
 pub fn systemTrash(path: &Path) -> Result<(), String> {
     trash::delete(path).map_err(|error| error.to_string())
-}
-
-pub fn newSkillText(name: &str, description: &str) -> String {
-    format!("---\nname: {name}\ndescription: {}\n---\n\n# {name}\n\n", frontmatter::quoteScalar(description))
 }
 
 fn writableLevel(skill: &Skill) -> CoreResult<Level> {
@@ -155,6 +153,7 @@ impl Workspace {
                 files::writeAtomic(&destination.join("SKILL.md"), text.as_bytes())?;
             }
             if skill.key != newKey {
+                backup::continueHistory(&self.dataDir, skill.target(), &destination)?;
                 self.carryDisabled(skill, &level, &newKey, all)?;
             }
             Ok(())

@@ -14,6 +14,7 @@ use crate::ui::context::ViewContext;
 use crate::ui::i18n::{conflictText, originLabel};
 use crate::ui::theme::bold;
 
+mod editor_dialogs;
 mod form;
 mod settings;
 mod types;
@@ -59,7 +60,7 @@ impl DialogView<'_> {
     fn content(&self, ui: &mut Ui, dialog: &mut Dialog) -> Option<DialogAction> {
         let texts = self.context.texts;
         match dialog {
-            Dialog::New { name, description, level } => {
+            Dialog::New { name, description, level, template } => {
                 self.title(ui, texts.newSkill);
                 let entered = self.nameField(ui, name);
                 self.fieldLabel(ui, texts.description);
@@ -70,6 +71,7 @@ impl DialogView<'_> {
                         .desired_width(f32::INFINITY),
                 );
                 self.hint(ui, texts.descriptionHelp);
+                self.templatePicker(ui, template);
                 let options = levels(self.config);
                 self.levelPicker(ui, &options, level);
                 self.showError(ui);
@@ -80,6 +82,7 @@ impl DialogView<'_> {
                                 name: name.clone(),
                                 description: description.clone(),
                                 level: options[(*level).min(options.len() - 1)].clone(),
+                                template: *template,
                             }
                         } else {
                             DialogAction::Close
@@ -176,6 +179,8 @@ impl DialogView<'_> {
                 });
                 action
             }
+            Dialog::Assistant { wishes } => self.assistant(ui, wishes),
+            Dialog::Restore => self.restore(ui),
             Dialog::Settings => self.settings(ui),
         }
     }

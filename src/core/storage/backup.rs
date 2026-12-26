@@ -10,7 +10,7 @@ use crate::core::storage::files;
 
 pub const INFO_FILE: &str = "backup.json";
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BackupInfo {
     pub source: PathBuf,
@@ -58,4 +58,76 @@ pub fn save(dataDir: &Path, source: &Path, reason: &str) -> CoreResult<PathBuf> 
     let json = serde_json::to_vec_pretty(&info).map_err(|e| CoreError::io(&folder, e))?;
     files::writeAtomic(&folder.join(INFO_FILE), &json)?;
     Ok(folder)
+}
+
+/// Versión anterior de una skill.
+#[derive(Debug, Clone)]
+pub struct Version {
+    pub info: BackupInfo,
+    /// Copia de la carpeta de la skill, o del archivo del comando.
+    pub content: PathBuf,
+}
+
+/// De dónde venía una skill antes de cambiar de nombre o de lugar.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PreviousPath {
+    source: PathBuf,
+    movedAt: String,
+}
+
+const PREVIOUS_FILE: &str = "previous.json";
+
+/// Une el historial de `old` al de `new` tras un cambio de ruta.
+pub fn continueHistory(dataDir: &Path, old: &Path, new: &Path) -> CoreResult<()> {
+    let path = folderFor(dataDir, new).join(PREVIOUS_FILE);
+    let previous = PreviousPath { source: old.to_path_buf(), movedAt: chrono::Local::now().to_rfc3339() };
+    let json = serde_json::to_vec_pretty(&previous).map_err(|e| CoreError::io(&path, e))?;
+    files::writeAtomic(&path, &json)
+}
+
+/// Versiones guardadas de una ruta, de la más reciente a la más antigua.
+pub fn history(dataDir: &Path, source: &Path) -> Vec<Version> {
+    let mut versions = Vec::new();
+    let mut visited: Vec<PathBuf> = Vec::new();
+    let mut next = Some((source.to_path_buf(), None));
+    while let Some((path, limit)) = next.take() {
+        let folder = folderFor(dataDir, &path);
+        if visited.contains(&folder) {
+            break;
+        }
+        versions.extend(versionsIn(&folder).into_iter().filter(|version| {
+            // Después de mudarse, esa ruta puede ser ya de otra skill.
+            limit.is_none_or(|limit| parseTime(&version.info.createdAt).is_some_and(|time| time <= limit))
+        }));
+        next = fs::read(folder.join(PREVIOUS_FILE))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<PreviousPath>(&bytes).ok())
+            .and_then(|previous| Some((previous.source, Some(parseTime(&previous.movedAt)?))));
+        visited.push(folder);
+    }
+    versions.sort_by_key(|version| std::cmp::Reverse(parseTime(&version.info.createdAt)));
+    versions
+}
+
+fn parseTime(text: &str) -> Option<chrono::DateTime<chrono::FixedOffset>> {
+    chrono::DateTime::parse_from_rfc3339(text).ok()
+}
+
+impl BackupInfo {
+    pub fn time(&self) -> Option<std::time::SystemTime> {
+        parseTime(&self.createdAt).map(Into::into)
+    }
+}
+
+fn versionsIn(folder: &Path) -> Vec<Version> {
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+    entries
+        .filter_map(|entry| {
+            let info = fs::read(entry.path().join(INFO_FILE)).ok()?;
+            let info: BackupInfo = serde_json::from_slice(&info).ok()?;
+            let content = fs::read_dir(entry.path().join("content")).ok()?.flatten().next()?.path();
+            Some(Version { info, content })
+        })
+        .collect()
 }

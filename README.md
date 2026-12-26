@@ -12,7 +12,7 @@
 
 </div>
 
-Programa de escritorio para ver, crear y ordenar tus skills de Claude Code en una galería de tarjetas. Es un único `.exe` que funciona sin conexión, sin cuentas y sin telemetría.
+Programa de escritorio para ver, crear, ordenar y mejorar tus skills de Claude Code en una galería de tarjetas. Es un único `.exe` sin servidor, sin cuentas propias y sin telemetría. Funciona sin conexión, salvo la mejora con IA.
 
 > [!NOTE]
 > SkillDeck es un proyecto independiente. No es un producto oficial de Anthropic ni está respaldado por esa empresa.
@@ -26,13 +26,16 @@ Programa de escritorio para ver, crear y ordenar tus skills de Claude Code en un
 - **Nombres repetidos:** avisa y explica cuál usa Claude Code.
 - **Gestión completa:** crear, editar, duplicar, cambiar el nombre, copiar, mover y borrar. Lo borrado va a la papelera.
 - **Activar y desactivar** sin mover la skill, con el ajuste oficial `skillOverrides`.
-- **Copia de seguridad** antes de cada cambio.
+- **Editor con vista previa**, formulario de campos y plantillas. Solo cambia lo que tocas y conserva los campos que no conoce.
+- **Revisión automática:** cabecera no válida, descripción vaga o larga, archivos que faltan y acciones delicadas que Claude podría lanzar por su cuenta.
+- **Mejorar con IA:** Claude propone cambios y tú eliges cuáles aplicar.
+- **Historial:** copia de seguridad antes de cada cambio, con comparación y restauración.
 - **Español e inglés**, con tema oscuro y claro.
 
 ## 🖥 Requisitos
 
 - Windows 10 u 11 de 64 bits, con OpenGL 2.0 o posterior.
-- No hace falta tener Claude Code abierto.
+- Solo para **Mejorar con IA**: Claude Code instalado, con la sesión iniciada y conexión a internet.
 - Para compilarlo: [Rust](https://rustup.rs) 1.95 o posterior y las herramientas de C++ de Visual Studio.
 
 ## 📦 Guía de instalación ⚙
@@ -55,6 +58,8 @@ El programa queda en `target\release\SkillDeck.exe`.
 2. Para ver las de un proyecto, entra en **Ajustes > Añadir proyecto** y elige su carpeta raíz.
 3. Pulsa **Editar** para cambiar una skill, o el botón de los tres puntos para el resto de acciones.
 4. Si aparece **Nombre repetido**, púlsalo para saber cuál tiene preferencia.
+5. En el editor, abre **Revisión** para ver los avisos e **Historial** para comparar o recuperar una versión anterior.
+6. **Mejorar con IA** envía el texto de `SKILL.md` a Claude mediante tu Claude Code y gasta cuota de tu cuenta. Te avisa antes de empezar, no pide ni guarda claves y no guarda nada hasta que pulses **Guardar**.
 
 | Atajo | Acción |
 |---|---|

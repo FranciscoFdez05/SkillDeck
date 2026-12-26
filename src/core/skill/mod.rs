@@ -3,6 +3,8 @@
 pub mod frontmatter;
 pub mod names;
 pub mod precedence;
+pub mod review;
+pub mod templates;
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;

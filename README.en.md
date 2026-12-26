@@ -12,7 +12,7 @@
 
 </div>
 
-A desktop app to view, create and organize your Claude Code skills in a card gallery. It is a single `.exe` that works offline, with no accounts and no telemetry.
+A desktop app to view, create, organize and improve your Claude Code skills in a card gallery. It is a single `.exe` with no server, no accounts of its own and no telemetry. It works offline, except for AI improvement.
 
 > [!NOTE]
 > SkillDeck is an independent project. It is not an official Anthropic product, nor is it endorsed by Anthropic.
@@ -26,13 +26,16 @@ A desktop app to view, create and organize your Claude Code skills in a card gal
 - **Repeated names:** warns you and explains which one Claude Code uses.
 - **Full management:** create, edit, duplicate, rename, copy, move and delete. Deleted skills go to the Recycle Bin.
 - **Enable and disable** without moving the skill, using the official `skillOverrides` setting.
-- **Backup** before every change.
+- **Editor with preview**, a field form and templates. It only changes what you touch and keeps fields it does not know.
+- **Automatic review:** invalid frontmatter, vague or long descriptions, missing files and risky actions Claude could launch on its own.
+- **Improve with AI:** Claude suggests changes and you choose which ones to apply.
+- **History:** a backup before every change, with comparison and restore.
 - **Spanish and English**, with dark and light themes.
 
 ## 🖥 Requirements
 
 - 64-bit Windows 10 or 11, with OpenGL 2.0 or later.
-- Claude Code does not need to be running.
+- Only for **Improve with AI**: Claude Code installed and signed in, plus an internet connection.
 - To build it: [Rust](https://rustup.rs) 1.95 or later and the Visual Studio C++ tools.
 
 ## 📦 Installation guide ⚙
@@ -55,6 +58,8 @@ The app is created at `target\release\SkillDeck.exe`.
 2. To see the skills of a project, go to **Settings > Add project** and choose its root folder.
 3. Click **Edit** to change a skill, or the three-dot button for all other actions.
 4. If **Repeated name** appears, click it to see which one takes precedence.
+5. In the editor, open **Review** to see the warnings and **History** to compare or recover an earlier version.
+6. **Improve with AI** sends the text of `SKILL.md` to Claude through your Claude Code and uses your account's quota. It warns you before starting, never asks for or stores keys, and saves nothing until you click **Save**.
 
 | Shortcut | Action |
 |---|---|

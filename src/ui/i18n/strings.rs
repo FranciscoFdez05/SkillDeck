@@ -117,4 +117,67 @@ texts! {
     sharedKey:
         "También afecta a las skills de proyecto con el mismo nombre de carpeta.",
         "It also affects project skills with the same folder name.";
+    template: "Plantilla", "Template";
+    templateBlank: "En blanco", "Blank";
+    templateTask: "Tarea que lanzo yo", "Task I launch myself";
+    templateReference: "Normas o consulta", "Rules or reference";
+    templateResearch: "Investigación aparte", "Separate research";
+    tabText: "Texto", "Text";
+    tabFields: "Campos", "Fields";
+    tabPreview: "Vista previa", "Preview";
+    tabReview: "Revisión", "Review";
+    tabHistory: "Historial", "History";
+    byDefault: "Por defecto", "Default";
+    yes: "Sí", "Yes";
+    no: "No", "No";
+    formUnavailable:
+        "El frontmatter no es válido, así que hay que corregirlo en la pestaña Texto:",
+        "The frontmatter is not valid, so it has to be fixed in the Text tab:";
+    complexField: "Tiene varios niveles: edítalo en la pestaña Texto.", "It has several levels: edit it in the Text tab.";
+    fieldRejected:
+        "No se puede cambiar aquí sin tocar otras líneas. Hazlo en la pestaña Texto.",
+        "It cannot be changed here without touching other lines. Do it in the Text tab.";
+    otherFields: "Otros campos, que se conservan tal cual:", "Other fields, kept as they are:";
+    noIssues: "Sin avisos. Todo parece correcto.", "No warnings. Everything looks fine.";
+    severityError: "Error", "Error";
+    severityWarning: "Aviso", "Warning";
+    severityTip: "Consejo", "Tip";
+    line: "Línea", "Line";
+    noHistory:
+        "Aún no hay versiones. Se guarda una antes de cada cambio que hagas aquí.",
+        "There are no versions yet. One is saved before every change you make here.";
+    historyHelp: "Así estaba la skill justo antes de cada cambio.", "This is how the skill was just before each change.";
+    compare: "Comparar", "Compare";
+    sameLines: "líneas iguales", "equal lines";
+    acceptChange: "Aceptar este cambio", "Accept this change";
+    improve: "Mejorar con IA", "Improve with AI";
+    assistantCost:
+        "Usa tu Claude Code instalado y gasta cuota de tu cuenta.",
+        "It uses your installed Claude Code and spends your account quota.";
+    assistantPrivacy:
+        "Envía a Claude el texto de esta skill, sin sus otros archivos. No cambia nada hasta que lo aceptes.",
+        "It sends Claude the text of this skill, without its other files. Nothing changes until you accept it.";
+    assistantWishes: "Qué quieres mejorar (opcional)", "What you want to improve (optional)";
+    assistantStart: "Pedir mejora", "Ask for changes";
+    assistantWorking: "Claude está preparando la propuesta...", "Claude is preparing the proposal...";
+    proposalTitle: "Propuesta de Claude", "Claude's proposal";
+    proposalHelp:
+        "Marca los cambios que quieras. Pasarán al editor sin guardarse.",
+        "Tick the changes you want. They will go to the editor without being saved.";
+    applySelected: "Aplicar los marcados", "Apply ticked";
+    selectAll: "Marcar todos", "Tick all";
+    selectNone: "Desmarcar todos", "Untick all";
+    proposalApplied: "Cambios aplicados. Falta guardar.", "Changes applied. Not saved yet.";
+    noProposal: "Claude no propone ningún cambio.", "Claude does not suggest any changes.";
+    versionTitle: "Comparación con una versión anterior", "Comparison with a previous version";
+    versionHelp: "Con -, lo que hay ahora. Con +, lo que había en esa versión.", "With -, what is there now. With +, what that version had.";
+    sameVersion: "Es igual que la actual.", "It is the same as the current one.";
+    otherFilesChange: "También cambiarían:", "These would change too:";
+    restore: "Restaurar", "Restore";
+    restoreNeedsSave: "Para restaurarla, guarda o descarta antes tus cambios.", "To restore it, save or discard your changes first.";
+    restoreQuestion: "¿Restaurar esta versión?", "Restore this version?";
+    restoreDetail:
+        "Antes se guarda una copia de lo que hay ahora. Los archivos añadidos después se quedan como están.",
+        "What is there now is backed up first. Files added later stay as they are.";
+    restored: "Versión restaurada", "Version restored";
 }

@@ -3,9 +3,11 @@
 //! - `skill`: qué es una skill y sus reglas, sin acceso a disco.
 //! - `storage`: archivos, copias de seguridad y ajustes de SkillDeck.
 //! - `claude`: lo que se lee y escribe en la configuración de Claude Code.
+//! - `diff`: diferencias entre dos textos.
 //! - `workspace`: acciones del usuario, que combinan todo lo anterior.
 
 pub mod claude;
+pub mod diff;
 pub mod error;
 pub mod skill;
 pub mod storage;

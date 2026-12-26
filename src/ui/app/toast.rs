@@ -22,7 +22,10 @@ impl SkillDeckApp {
     }
 
     pub(super) fn notifyError(&mut self, error: &CoreError) {
-        let text = errorText(self.config.language, error);
+        self.notifyFailure(errorText(self.config.language, error));
+    }
+
+    pub(super) fn notifyFailure(&mut self, text: String) {
         self.toast = Some(Toast { text, isError: true, until: Instant::now() + Duration::from_secs(9) });
     }
 

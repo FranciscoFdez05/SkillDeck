@@ -9,7 +9,7 @@ use chrono::{DateTime, Datelike, Local};
 
 use crate::core::skill::Origin;
 use crate::core::storage::config::Language;
-pub use messages::{conflictText, errorText};
+pub use messages::{assistantErrorText, conflictText, errorText, fieldHelp, issueText, reasonText};
 pub use strings::Texts;
 use strings::{ENGLISH, SPANISH};
 
@@ -31,6 +31,11 @@ pub fn formatDate(language: Language, time: SystemTime) -> String {
         Language::English => ENGLISH_MONTHS,
     };
     format!("{} {} {}", date.day(), months[date.month0() as usize], date.year())
+}
+
+pub fn formatDateTime(language: Language, time: SystemTime) -> String {
+    let local: DateTime<Local> = time.into();
+    format!("{}, {}", formatDate(language, time), local.format("%H:%M"))
 }
 
 pub fn countText(language: Language, count: usize) -> String {

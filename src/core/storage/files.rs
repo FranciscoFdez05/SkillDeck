@@ -77,6 +77,27 @@ fn copyInto(source: &Path, destination: &Path, strict: bool) -> CoreResult<()> {
     Ok(())
 }
 
+/// Archivos de una carpeta, como rutas relativas y sin seguir enlaces.
+pub fn listFiles(root: &Path) -> CoreResult<Vec<PathBuf>> {
+    let mut found = Vec::new();
+    let mut pending = vec![root.to_path_buf()];
+    while let Some(folder) = pending.pop() {
+        for entry in fs::read_dir(&folder).map_err(|e| CoreError::io(&folder, e))? {
+            let path = entry.map_err(|e| CoreError::io(&folder, e))?.path();
+            if isLink(&path) {
+                continue;
+            }
+            if path.is_dir() {
+                pending.push(path);
+            } else if let Ok(relative) = path.strip_prefix(root) {
+                found.push(relative.to_path_buf());
+            }
+        }
+    }
+    found.sort();
+    Ok(found)
+}
+
 /// Comprueba que `path` queda dentro de `root` sin usar `..`.
 pub fn ensureInside(root: &Path, path: &Path) -> CoreResult<()> {
     let outside = || CoreError::OutsideRoot(path.to_path_buf());

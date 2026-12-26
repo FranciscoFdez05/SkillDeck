@@ -2,6 +2,8 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
 use eframe::egui::{Key, Modifiers, accesskit::Role, vec2};
 use egui_kittest::{Harness, kittest::Queryable};
@@ -11,7 +13,7 @@ use tempfile::TempDir;
 
 mod common;
 
-use common::demo;
+use common::{demo, fake_claude};
 
 type App = Option<SkillDeckApp>;
 
@@ -19,7 +21,28 @@ fn fakeTrash(path: &Path) -> Result<(), String> {
     if path.is_dir() { fs::remove_dir_all(path) } else { fs::remove_file(path) }.map_err(|e| e.to_string())
 }
 
-const FAKE_SYSTEM: System = System { trash: fakeTrash, openFolder: |_| Ok(()), pickFolder: || None };
+/// Un solo `claude` simulado para todas las pruebas: propone dos cambios
+/// separados sobre la skill `revisar-textos`.
+fn fakeClaude() -> Option<PathBuf> {
+    static PROGRAM: OnceLock<PathBuf> = OnceLock::new();
+    let program = PROGRAM.get_or_init(|| {
+        let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("claude-simulado");
+        fs::create_dir_all(&folder).unwrap();
+        let (_, original) = demo::SPANISH.iter().find(|(path, _)| path.contains("revisar-textos")).unwrap();
+        let proposal = original
+            .replace(
+                "sin cambiar el tono del autor",
+                "sin cambiar el tono. Úsala cuando te pasen un borrador",
+            )
+            .replace("- Respeta los nombres propios y el código.", "- No toques nombres propios ni código.");
+        let summary = "He dejado claro cuándo usarla y he hecho más directa la última norma.";
+        fake_claude::answering(&folder, summary, proposal.trim())
+    });
+    Some(program.clone())
+}
+
+const FAKE_SYSTEM: System =
+    System { trash: fakeTrash, openFolder: |_| Ok(()), pickFolder: || None, findClaude: fakeClaude };
 
 struct Fixture {
     root: TempDir,
@@ -176,6 +199,99 @@ fn menuDisablesAndDeletes() {
     assert!(!fixture.path("home/.claude/skills/revisar-textos").exists());
 }
 
+fn openTab(harness: &mut Harness<'static, App>, label: &str) {
+    harness.get_by_role_and_label(Role::RadioButton, label).click();
+    harness.run_steps(4);
+}
+
+fn openEditor(harness: &mut Harness<'static, App>, search: &str) {
+    typeInto(harness, Role::TextInput, search);
+    click(harness, "Editar");
+    harness.run_steps(2);
+}
+
+fn askClaude(harness: &mut Harness<'static, App>) {
+    click(harness, "Mejorar con IA");
+    assert!(harness.query_by_label_contains("gasta cuota").is_some());
+    click(harness, "Pedir mejora");
+    let started = Instant::now();
+    while harness.query_by_label("Propuesta de Claude").is_none() {
+        assert!(started.elapsed() < Duration::from_secs(20), "sin propuesta");
+        std::thread::sleep(Duration::from_millis(30));
+        harness.run_steps(1);
+    }
+    harness.run_steps(2);
+}
+
+const REVIEW_SKILL: &str = "home/.claude/skills/revisar-textos/SKILL.md";
+
+#[test]
+fn formChangesOnlyItsField() {
+    let fixture = Fixture::new(Language::Spanish, ThemeChoice::Dark);
+    let original = fixture.read(REVIEW_SKILL);
+    let mut harness = fixture.open(1240.0, 2400.0, false);
+    openEditor(&mut harness, "ortografia");
+    openTab(&mut harness, "Campos");
+    harness.get_by_role_and_label(Role::ComboBox, "disable-model-invocation: Por defecto").click();
+    harness.run_steps(3);
+    click(&mut harness, "Sí");
+    click(&mut harness, "Guardar");
+    let expected = original
+        .replace("allowed-tools: Read Edit\n", "allowed-tools: Read Edit\ndisable-model-invocation: true\n");
+    assert_eq!(fixture.read(REVIEW_SKILL), expected);
+}
+
+#[test]
+fn historyComparesAndRestores() {
+    let fixture = Fixture::new(Language::Spanish, ThemeChoice::Dark);
+    let original = fixture.read(REVIEW_SKILL);
+    let mut harness = fixture.open(1240.0, 1400.0, false);
+    openEditor(&mut harness, "ortografia");
+    openTab(&mut harness, "Historial");
+    assert!(harness.query_by_label_contains("Aún no hay versiones").is_some());
+    typeInto(&mut harness, Role::MultilineTextInput, "otra cosa");
+    click(&mut harness, "Guardar");
+    click(&mut harness, "Comparar");
+    click(&mut harness, "Restaurar");
+    assert_eq!(fixture.read(REVIEW_SKILL), "otra cosa", "falta confirmar");
+    harness.get_all_by_role_and_label(Role::Button, "Restaurar").last().unwrap().click();
+    harness.run_steps(3);
+    assert_eq!(fixture.read(REVIEW_SKILL), original);
+}
+
+#[test]
+fn reviewListsProblemsAndJumpsToTheLine() {
+    let fixture = Fixture::new(Language::Spanish, ThemeChoice::Dark);
+    let mut harness = fixture.open(1240.0, 1400.0, false);
+    openEditor(&mut harness, "ortografia");
+    typeInto(&mut harness, Role::MultilineTextInput, "---\ndescription: Ayuda\n---\ngit push\n");
+    openTab(&mut harness, "Revisión (2)");
+    assert!(harness.query_by_label_contains("muy corta").is_some());
+    harness.get_by_label("Línea 4").click();
+    harness.run_steps(4);
+    assert!(harness.get_by_role(Role::MultilineTextInput).is_focused());
+}
+
+#[cfg(windows)]
+#[test]
+fn proposalAppliesOnlyWhatIsAccepted() {
+    let fixture = Fixture::new(Language::Spanish, ThemeChoice::Dark);
+    let original = fixture.read(REVIEW_SKILL);
+    let mut harness = fixture.open(1240.0, 1400.0, false);
+    openEditor(&mut harness, "ortografia");
+    askClaude(&mut harness);
+    harness.get_all_by_label("Aceptar este cambio").last().unwrap().click();
+    harness.run_steps(3);
+    click(&mut harness, "Aplicar los marcados");
+    assert_eq!(fixture.read(REVIEW_SKILL), original, "no se guarda solo");
+    click(&mut harness, "Guardar");
+    let expected = original
+        .replace("- Respeta los nombres propios y el código.", "- No toques nombres propios ni código.");
+    assert_eq!(fixture.read(REVIEW_SKILL), expected);
+}
+
+const MARKDOWN_SAMPLE: &str = "---\nname: revisar-textos\ndescription: Muestra. Úsala cuando quieras.\n---\n\n# Título\n\nTexto con **negrita**, *cursiva*, `código` y [enlace](https://a.b).\n\n1. Uno que ocupa bastante más de una línea para comprobar que la sangría se mantiene al partir el texto en dos.\n2. Dos\n   - Dentro\n   - [x] Hecho\n\n> Una cita.\n\n```sh\nnpm run e2e\n```\n\n| Campo | Uso |\n|---|---|\n| `name` | Nombre |\n| `model` | Modelo |\n";
+
 /// Capturas en `target/ui` para revisar el aspecto. Necesita tarjeta gráfica:
 /// `cargo test --test interface -- --ignored`
 #[test]
@@ -213,6 +329,21 @@ fn rendersScreens() {
     typeInto(&mut harness, Role::TextInput, "ortografia");
     click(&mut harness, "Editar");
     save(&mut harness, "editor.png");
+
+    openTab(&mut harness, "Campos");
+    openTab(&mut harness, "Revisión (1)");
+    save(&mut harness, "fields.png");
+    openTab(&mut harness, "Texto");
+    askClaude(&mut harness);
+    harness.get_all_by_label("Aceptar este cambio").next().unwrap().click();
+    save(&mut harness, "proposal.png");
+    click(&mut harness, "Volver");
+    typeInto(&mut harness, Role::MultilineTextInput, MARKDOWN_SAMPLE);
+    openTab(&mut harness, "Vista previa");
+    save(&mut harness, "preview.png");
+    click(&mut harness, "Guardar");
+    openTab(&mut harness, "Historial");
+    save(&mut harness, "history.png");
 
     let light = Fixture::new(Language::English, ThemeChoice::Light);
     save(&mut light.open(1240.0, 1146.0, true), "gallery-light.png");

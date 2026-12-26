@@ -14,6 +14,7 @@ use super::views::gallery::Filters;
 use crate::core::claude::discovery::{Locations, scan};
 use crate::core::skill::Skill;
 use crate::core::skill::precedence::{Conflict, findConflicts};
+use crate::core::skill::templates::Template;
 use crate::core::storage::config::Config;
 use crate::core::workspace::Workspace;
 
@@ -157,7 +158,8 @@ impl SkillDeckApp {
     }
 
     fn openNewDialog(&mut self) {
-        self.openDialog(Dialog::New { name: String::new(), description: String::new(), level: 0 });
+        let (name, description) = (String::new(), String::new());
+        self.openDialog(Dialog::New { name, description, level: 0, template: Template::Blank });
     }
 }
 

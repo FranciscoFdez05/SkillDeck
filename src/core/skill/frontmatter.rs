@@ -100,28 +100,118 @@ fn isKeyLine(line: &str, key: &str) -> bool {
     })
 }
 
-/// Sustituye un campo que ya existe. Devuelve `None` si no está, y no toca
-/// ningún byte fuera de las líneas de ese campo.
-pub fn replaceField(text: &str, key: &str, value: &str) -> Option<String> {
-    let sections = splitSections(text)?;
+/// Líneas que ocupa un campo de primer nivel, con sus continuaciones.
+fn fieldRange(text: &str, sections: &Sections, key: &str) -> Option<std::ops::Range<usize>> {
     let mut position = sections.yaml.start;
     let mut found: Option<std::ops::Range<usize>> = None;
     for line in text[sections.yaml.clone()].split_inclusive('\n') {
         let end = position + line.len();
         match &mut found {
             None if isKeyLine(line, key) => found = Some(position..end),
-            // Las líneas con sangría continúan el valor del campo.
-            Some(range) if line.starts_with([' ', '\t']) && !line.trim().is_empty() => {
+            None => {}
+            // Puede ser un hueco dentro del valor: solo cuenta si luego continúa.
+            Some(_) if line.trim().is_empty() => {}
+            Some(range) if line.starts_with([' ', '\t']) || line.starts_with("- ") || line.trim() == "-" => {
                 range.end = end;
             }
             Some(_) => break,
-            None => {}
         }
         position = end;
     }
-    let range = found?;
+    found
+}
+
+/// Sustituye un campo que ya existe. Devuelve `None` si no está, y no toca
+/// ningún byte fuera de las líneas de ese campo.
+pub fn replaceField(text: &str, key: &str, value: &str) -> Option<String> {
+    replaceLines(text, key, &quoteScalar(value))
+}
+
+fn replaceLines(text: &str, key: &str, written: &str) -> Option<String> {
+    let range = fieldRange(text, &splitSections(text)?, key)?;
     let ending = if text[range.clone()].ends_with("\r\n") { "\r\n" } else { "\n" };
-    Some(format!("{}{key}: {}{ending}{}", &text[..range.start], quoteScalar(value), &text[range.end..]))
+    Some(format!("{}{key}: {written}{ending}{}", &text[..range.start], &text[range.end..]))
+}
+
+/// Valor de un campo tal y como lo puede mostrar un formulario.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FieldValue {
+    Text(String),
+    List(Vec<String>),
+    /// Mapas y listas anidadas: se conservan, pero solo se editan como texto.
+    Other,
+}
+
+fn fieldValue(value: &Yaml) -> FieldValue {
+    match value {
+        Yaml::Null => FieldValue::Text(String::new()),
+        Yaml::Array(items) => match items.iter().map(scalarText).collect() {
+            Some(items) => FieldValue::List(items),
+            None => FieldValue::Other,
+        },
+        other => scalarText(other).map_or(FieldValue::Other, FieldValue::Text),
+    }
+}
+
+fn loadMap(text: &str) -> Result<Vec<(String, Yaml)>, String> {
+    let Some(sections) = splitSections(text) else {
+        return if readMetadata(text).invalid { Err("---".to_owned()) } else { Ok(Vec::new()) };
+    };
+    let documents = YamlLoader::load_from_str(&text[sections.yaml]).map_err(|error| error.to_string())?;
+    match documents.into_iter().next() {
+        None | Some(Yaml::Null) => Ok(Vec::new()),
+        Some(Yaml::Hash(map)) => {
+            Ok(map.into_iter().map(|(key, value)| (scalarText(&key).unwrap_or_default(), value)).collect())
+        }
+        Some(_) => Err("campo: valor".to_owned()),
+    }
+}
+
+/// Campos en el orden del archivo, o el motivo por el que el YAML no es válido.
+pub fn readFields(text: &str) -> Result<Vec<(String, FieldValue)>, String> {
+    Ok(loadMap(text)?.iter().map(|(key, value)| (key.clone(), fieldValue(value))).collect())
+}
+
+/// Cómo se escribe un valor nuevo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Style {
+    /// Texto, con comillas si YAML lo leería como otra cosa.
+    Text,
+    /// Sin comillas: `true`, `false` y valores fijos.
+    Plain,
+}
+
+/// Cambia, añade o quita (con `value` vacío) un campo. Devuelve `None` si no
+/// puede garantizar que el resto queda igual, por ejemplo con YAML no válido.
+pub fn setField(text: &str, key: &str, value: &str, style: Style) -> Option<String> {
+    let before = loadMap(text).ok()?;
+    let exists = before.iter().any(|(name, _)| name == key);
+    let value = value.split_whitespace().collect::<Vec<_>>().join(" ");
+    let written = if style == Style::Plain { value.clone() } else { quoteScalar(&value) };
+    let changed = if value.is_empty() {
+        if !exists {
+            return Some(text.to_owned());
+        }
+        let range = fieldRange(text, &splitSections(text)?, key)?;
+        format!("{}{}", &text[..range.start], &text[range.end..])
+    } else if exists {
+        replaceLines(text, key, &written)?
+    } else if let Some(sections) = splitSections(text) {
+        let ending = if text[..sections.yaml.start].ends_with("\r\n") { "\r\n" } else { "\n" };
+        let at = sections.yaml.end;
+        format!("{}{key}: {written}{ending}{}", &text[..at], &text[at..])
+    } else {
+        format!("---\n{key}: {written}\n---\n\n{text}")
+    };
+
+    // Comprobación final: solo ha cambiado ese campo y se lee lo que se pidió.
+    let after = loadMap(&changed).ok()?;
+    let others = |fields: &[(String, Yaml)]| -> Vec<(String, Yaml)> {
+        fields.iter().filter(|(name, _)| name != key).cloned().collect()
+    };
+    let read = after.iter().find(|(name, _)| name == key).and_then(|(_, value)| scalarText(value));
+    let expected = (!value.is_empty()).then_some(value);
+    (others(&before) == others(&after) && read == expected).then_some(changed)
 }
 
 #[cfg(test)]
@@ -168,5 +258,48 @@ mod tests {
             assert!(!metadata.invalid);
         }
         assert_eq!(quoteScalar("normal"), "normal");
+    }
+
+    #[test]
+    fn setsAddsAndRemovesFields() {
+        let text = "---\nname: a\nallowed-tools:\n- Read\n- Edit\n# nota\nhooks:\n  X: [1]\n---\ncuerpo\n";
+        let changed = setField(text, "allowed-tools", "Read, Grep", Style::Text).unwrap();
+        assert_eq!(
+            changed,
+            "---\nname: a\nallowed-tools: Read, Grep\n# nota\nhooks:\n  X: [1]\n---\ncuerpo\n"
+        );
+        let added = setField(text, "background", "false", Style::Plain).unwrap();
+        assert_eq!(added, text.replace("[1]\n", "[1]\nbackground: false\n"));
+        assert_eq!(setField(&added, "background", "", Style::Plain).unwrap(), text);
+        assert_eq!(setField("hola\n", "name", "a", Style::Text).unwrap(), "---\nname: a\n---\n\nhola\n");
+        assert_eq!(setField("---\n---\nx", "name", "a", Style::Text).unwrap(), "---\nname: a\n---\nx");
+    }
+
+    #[test]
+    fn keepsParagraphsOfBlockValues() {
+        let text = "---\ndescription: |\n  uno\n\n  dos\nname: a\n---\n";
+        assert_eq!(
+            setField(text, "description", "x", Style::Text).unwrap(),
+            "---\ndescription: x\nname: a\n---\n"
+        );
+    }
+
+    #[test]
+    fn refusesWhatItCannotEditSafely() {
+        for text in ["---\na: b: c\n---\n", "---\n{name: a}\n---\n", "---\n\"name\": a\n---\n"] {
+            assert_eq!(setField(text, "name", "b", Style::Text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn readsListsAndMaps() {
+        let fields = readFields("---\na: [x, 1]\nb: {c: d}\ne:\nf: yes\n---\n").unwrap();
+        let expected = [
+            ("a", FieldValue::List(vec!["x".into(), "1".into()])),
+            ("b", FieldValue::Other),
+            ("e", FieldValue::Text(String::new())),
+            ("f", FieldValue::Text("yes".into())),
+        ];
+        assert_eq!(fields, expected.map(|(key, value)| (key.to_owned(), value)));
     }
 }

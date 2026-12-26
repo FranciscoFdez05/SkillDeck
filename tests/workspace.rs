@@ -6,9 +6,11 @@ use std::path::{Path, PathBuf};
 use skilldeck::core::claude::discovery::{Locations, Scan, scan};
 use skilldeck::core::error::CoreError;
 use skilldeck::core::skill::precedence::{Outcome, Rule, findConflicts};
+use skilldeck::core::skill::templates::Template;
 use skilldeck::core::skill::{Kind, Origin, Skill};
 use skilldeck::core::storage::backup;
-use skilldeck::core::workspace::{Level, Workspace, newSkillText};
+use skilldeck::core::storage::config::Language;
+use skilldeck::core::workspace::{Level, Workspace, versionText};
 use tempfile::TempDir;
 
 /// Papelera falsa: aparta el elemento a una carpeta hermana.
@@ -115,7 +117,7 @@ fn explainsRepeatedNames() {
 #[test]
 fn createsValidSkillsAndNeverOverwrites() {
     let fixture = Fixture::new();
-    let text = newSkillText("nueva", "Resume: esto \"bien\"");
+    let text = Template::Blank.text(Language::Spanish, "nueva", "Resume: esto \"bien\"");
     fixture.workspace.create(&Level::Personal, "nueva", &text).unwrap();
     let skill = fixture.find("nueva");
     assert_eq!(skill.description, "Resume: esto \"bien\"");
@@ -275,4 +277,50 @@ fn linkedSkillsAreNeverMovedOrDeleted() {
     ));
     fixture.workspace.saveText(&skill, "x", "y", false).unwrap();
     assert_eq!(fs::read_to_string(target.join("SKILL.md")).unwrap(), "y");
+}
+
+#[test]
+fn historySurvivesRenamesAndRestores() {
+    let fixture = Fixture::new();
+    fixture.write("home/.claude/skills/a/SKILL.md", "uno");
+    fixture.write("home/.claude/skills/a/scripts/x.py", "viejo");
+    let skill = fixture.find("a");
+    fixture.workspace.saveText(&skill, "uno", "dos", false).unwrap();
+    fixture.workspace.rename(&skill, "b", &[]).unwrap();
+    // Otra skill ocupa después la ruta antigua: su historial no se mezcla.
+    fixture.write("home/.claude/skills/a/SKILL.md", "ajena");
+    fixture.workspace.saveText(&fixture.find("a"), "ajena", "ajena 2", false).unwrap();
+
+    let renamed = fixture.find("b");
+    let versions = fixture.workspace.history(&renamed);
+    let texts: Vec<String> = versions.iter().map(|v| versionText(&renamed, v).unwrap()).collect();
+    assert_eq!(texts, ["dos", "uno"]);
+
+    fs::write(renamed.folder.join("scripts/x.py"), "nuevo").unwrap();
+    fs::write(renamed.folder.join("extra.md"), "se queda").unwrap();
+    let changed = fixture.workspace.changedFiles(&renamed, &versions[1]).unwrap();
+    assert_eq!(changed, [PathBuf::from("SKILL.md"), Path::new("scripts").join("x.py")]);
+    fixture.workspace.restore(&renamed, &versions[1]).unwrap();
+    assert_eq!(fs::read_to_string(&renamed.file).unwrap(), "uno");
+    assert_eq!(fs::read_to_string(renamed.folder.join("scripts/x.py")).unwrap(), "viejo");
+    assert!(renamed.folder.join("extra.md").exists());
+    // Lo que había antes de restaurar también queda guardado.
+    let latest = &fixture.workspace.history(&renamed)[0];
+    assert_eq!(
+        (versionText(&renamed, latest).unwrap().as_str(), latest.info.reason.as_str()),
+        ("dos", "restore")
+    );
+    fixture.workspace.restore(&renamed, &versions[1]).unwrap();
+    assert_eq!(fixture.workspace.history(&renamed).len(), 3, "sin cambios no hay copia nueva");
+}
+
+#[test]
+fn commandsHaveHistoryToo() {
+    let fixture = Fixture::new();
+    fixture.write("home/.claude/commands/sub/x.md", "uno");
+    let command = fixture.find("sub:x");
+    fixture.workspace.saveText(&command, "uno", "dos", false).unwrap();
+    let versions = fixture.workspace.history(&command);
+    fixture.workspace.restore(&command, &versions[0]).unwrap();
+    assert_eq!(fs::read_to_string(&command.file).unwrap(), "uno");
 }

@@ -4,9 +4,8 @@ use eframe::egui::{self, ViewportCommand};
 
 use super::{SkillDeckApp, viewContext};
 use crate::core::error::{CoreError, CoreResult};
-use crate::core::workspace::newSkillText;
 use crate::ui::dialogs::{DialogAction, DialogView, Leave, NameChange};
-use crate::ui::i18n::errorText;
+use crate::ui::i18n::{assistantErrorText, errorText};
 use crate::ui::theme;
 use crate::ui::views::editor::Editor;
 
@@ -30,8 +29,12 @@ impl SkillDeckApp {
         let texts = self.texts();
         match action {
             DialogAction::Close => self.dialog = None,
-            DialogAction::Create { name, description, level } => {
-                let result = self.workspace.create(&level, &name, &newSkillText(&name, &description));
+            DialogAction::Create { name, description, level, template } => {
+                let result = self.workspace.create(
+                    &level,
+                    &name,
+                    &template.text(self.config.language, &name, &description),
+                );
                 let created = result.as_ref().ok().cloned();
                 self.finish(result.map(|_| ()), texts.created);
                 // Se abre directamente para escribir las instrucciones.
@@ -61,6 +64,14 @@ impl SkillDeckApp {
                     self.allowClose = true;
                     ctx.send_viewport_cmd(ViewportCommand::Close);
                 }
+            }
+            DialogAction::StartAssistant { wishes } => match self.startAssistant(ctx, wishes) {
+                Ok(()) => self.dialog = None,
+                Err(error) => self.dialogError = Some(assistantErrorText(self.config.language, &error)),
+            },
+            DialogAction::RestoreVersion => {
+                let result = self.restoreVersion();
+                self.finish(result, texts.restored);
             }
             DialogAction::ReplaceOnDisk => self.saveEditor(true),
             DialogAction::ReloadFromDisk => {
