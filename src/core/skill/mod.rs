@@ -1,5 +1,6 @@
 //! Modelo de una skill o comando.
 
+pub mod draft;
 pub mod frontmatter;
 pub mod names;
 pub mod precedence;
@@ -47,6 +48,22 @@ pub struct Skill {
 }
 
 impl Skill {
+    /// Identifica la skill entre lecturas del disco. No usa la ruta porque la de
+    /// los plugins cambia con cada versión.
+    pub fn id(&self) -> String {
+        let origin = match &self.origin {
+            Origin::Personal => "personal".to_owned(),
+            Origin::Project(root) => format!("project:{}", root.display()),
+            Origin::Synced => "synced".to_owned(),
+            Origin::Plugin(name) => format!("plugin:{name}"),
+        };
+        let kind = match self.kind {
+            Kind::Skill => "skill",
+            Kind::Command => "command",
+        };
+        format!("{origin}|{kind}|{}", self.key)
+    }
+
     pub fn isReadOnly(&self) -> bool {
         matches!(self.origin, Origin::Synced | Origin::Plugin(_))
     }

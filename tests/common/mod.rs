@@ -3,3 +3,4 @@
 
 pub mod demo;
 pub mod fake_claude;
+pub mod logs;

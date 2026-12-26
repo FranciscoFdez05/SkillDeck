@@ -26,7 +26,7 @@ impl Workspace {
             return Ok(if changed { vec![fileName(&skill.file)] } else { Vec::new() });
         }
         let mut changed = Vec::new();
-        for relative in files::listFiles(&version.content)? {
+        for relative in files::listFiles(&version.content, false)? {
             if differs(&version.content.join(&relative), &skill.folder.join(&relative))? {
                 changed.push(relative);
             }

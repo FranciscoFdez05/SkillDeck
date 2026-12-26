@@ -18,6 +18,13 @@ impl Level {
         }
     }
 
+    pub fn origin(&self) -> Origin {
+        match self {
+            Self::Personal => Origin::Personal,
+            Self::Project(root) => Origin::Project(root.clone()),
+        }
+    }
+
     pub(super) fn project(&self) -> Option<&Path> {
         match self {
             Self::Personal => None,

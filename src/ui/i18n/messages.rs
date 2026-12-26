@@ -1,7 +1,11 @@
-//! Mensajes con datos: errores y nombres repetidos.
+//! Mensajes con datos: errores, avisos y usos.
 
+use std::time::SystemTime;
+
+use super::formatDate;
 use crate::core::claude::assistant::AssistantError;
 use crate::core::error::CoreError;
+use crate::core::package::{MAX_BYTES, MAX_FILES, PackageProblem, RiskKind};
 use crate::core::skill::precedence::Rule;
 use crate::core::skill::review::{IssueKind, MAX_LINES, MAX_LISTING_CHARS};
 use crate::core::storage::config::Language;
@@ -73,15 +77,69 @@ pub fn errorText(language: Language, error: &CoreError) -> String {
             format!("Ruta no permitida: {}", path.display()),
             format!("Path not allowed: {}", path.display()),
         ),
+        CoreError::HeaderNotEditable => choose(
+            "No se puede completar la cabecera sin tocar otras líneas. Corrígela en el texto.".into(),
+            "The header cannot be completed without touching other lines. Fix it in the text.".into(),
+        ),
         CoreError::Trash(detail) => choose(
             format!("No se pudo enviar a la papelera: {detail}"),
             format!("Could not send to the Recycle Bin: {detail}"),
         ),
+        CoreError::Package(problem) => packageText(language, problem),
         CoreError::Partial(inner) => choose(
             format!("El cambio se hizo, pero quedó un paso pendiente. {}", errorText(language, inner)),
             format!("The change was made, but one step is pending. {}", errorText(language, inner)),
         ),
     }
+}
+
+fn packageText(language: Language, problem: &PackageProblem) -> String {
+    let megabytes = MAX_BYTES / (1024 * 1024);
+    let (spanish, english) = match problem {
+        PackageProblem::Unsupported => (
+            "Solo se admiten archivos .md, .txt y .zip.".into(),
+            "Only .md, .txt and .zip files are supported.".into(),
+        ),
+        PackageProblem::NotText => (
+            "No es un archivo de texto UTF-8. Guárdalo en ese formato y vuelve a intentarlo.".into(),
+            "It is not a UTF-8 text file. Save it in that format and try again.".into(),
+        ),
+        PackageProblem::NotZip => {
+            ("El archivo no es un .zip válido.".into(), "The file is not a valid .zip.".into())
+        }
+        PackageProblem::TooBig => (
+            format!("Ocupa más de {megabytes} MB, el máximo que se admite."),
+            format!("It takes up more than {megabytes} MB, the maximum allowed."),
+        ),
+        PackageProblem::TooManyFiles => (
+            format!("Tiene más de {MAX_FILES} archivos, el máximo que se admite."),
+            format!("It has more than {MAX_FILES} files, the maximum allowed."),
+        ),
+        PackageProblem::Encrypted => {
+            ("El .zip tiene contraseña.".into(), "The .zip is password-protected.".into())
+        }
+        PackageProblem::UnsafePath(path) => (
+            format!("No se importa: contiene una ruta no permitida ({path})."),
+            format!("Not imported: it contains a path that is not allowed ({path})."),
+        ),
+        PackageProblem::Repeated(path) => (
+            format!("No se importa: en Windows, {path} chocaría con otro archivo del .zip."),
+            format!("Not imported: on Windows, {path} would clash with another file in the .zip."),
+        ),
+        PackageProblem::LinkInside(path) => (
+            format!("No se importa: contiene un enlace a otro sitio ({path})."),
+            format!("Not imported: it contains a link to somewhere else ({path})."),
+        ),
+        PackageProblem::NoSkill => (
+            "No contiene ninguna skill: falta un archivo SKILL.md de texto.".into(),
+            "It does not contain a skill: a SKILL.md text file is missing.".into(),
+        ),
+        PackageProblem::SeveralSkills => (
+            "Contiene varias skills. Importa un .zip por cada una.".into(),
+            "It contains several skills. Import one .zip for each.".into(),
+        ),
+    };
+    if language == Language::Spanish { spanish } else { english }
 }
 
 pub fn issueText(language: Language, issue: &IssueKind) -> String {
@@ -170,6 +228,7 @@ pub fn reasonText(language: Language, reason: &str) -> &'static str {
         "rename" => ("Antes de cambiar el nombre", "Before a rename"),
         "move" => ("Antes de mover", "Before a move"),
         "delete" => ("Antes de borrar", "Before a deletion"),
+        "replace" => ("Antes de reemplazarla por otra", "Before replacing it with another one"),
         "restore" => ("Antes de restaurar otra versión", "Before restoring another version"),
         _ => ("Copia de seguridad", "Backup"),
     };
@@ -223,4 +282,79 @@ pub fn fieldHelp(language: Language, key: &str) -> &'static str {
         _ => ("", ""),
     };
     if language == Language::Spanish { spanish } else { english }
+}
+
+/// Aviso de la importación.
+pub fn riskText(language: Language, risk: &RiskKind) -> String {
+    let short = |command: &str| {
+        let cut: String = command.chars().take(300).collect();
+        if cut.len() < command.len() { format!("{cut}...") } else { cut }
+    };
+    let (spanish, english) = match risk {
+        RiskKind::AutoCommand(command) => (
+            format!("Ejecuta una orden sola al usar la skill: {}", short(command)),
+            format!("Runs a command on its own when the skill is used: {}", short(command)),
+        ),
+        RiskKind::Hooks => (
+            "Define hooks: órdenes que Claude Code lanza solas.".into(),
+            "Defines hooks: commands that Claude Code launches on its own.".into(),
+        ),
+        RiskKind::PluginFile => (
+            "Configura un plugin: puede lanzar órdenes o servidores al abrir Claude Code.".into(),
+            "Configures a plugin: it can launch commands or servers when Claude Code opens.".into(),
+        ),
+        RiskKind::BroadPermission(tool) => (
+            format!("Permite cualquier orden sin preguntar: {tool}"),
+            format!("Allows any command without asking: {tool}"),
+        ),
+        RiskKind::Permission(tool) => {
+            (format!("Usa sin preguntar: {tool}"), format!("Uses without asking: {tool}"))
+        }
+        RiskKind::UnreadableHeader => (
+            "No se entiende su frontmatter, así que puede pedir permisos que aquí no aparecen.".into(),
+            "Its frontmatter cannot be understood, so it may ask for permissions not listed here.".into(),
+        ),
+        RiskKind::Script => ("Es un script.".into(), "It is a script.".into()),
+        RiskKind::Program => {
+            ("Es un programa o un acceso directo.".into(), "It is a program or a shortcut.".into())
+        }
+    };
+    if language == Language::Spanish { spanish } else { english }
+}
+
+pub fn sizeText(language: Language, bytes: u64) -> String {
+    let text = match bytes {
+        0..1024 => format!("{bytes} B"),
+        1024..1_048_576 => format!("{:.1} KB", bytes as f64 / 1024.0),
+        _ => format!("{:.1} MB", bytes as f64 / 1_048_576.0),
+    };
+    if language == Language::Spanish { text.replace('.', ",") } else { text }
+}
+
+fn usesCount(language: Language, count: usize) -> String {
+    match (language, count) {
+        (Language::Spanish, 0) => "Sin usos".to_owned(),
+        (Language::Spanish, 1) => "1 uso".to_owned(),
+        (Language::Spanish, _) => format!("{count} usos"),
+        (Language::English, 0) => "No uses".to_owned(),
+        (Language::English, 1) => "1 use".to_owned(),
+        (Language::English, _) => format!("{count} uses"),
+    }
+}
+
+/// Resumen para la tarjeta, con la fecha del último uso.
+pub fn usageLabel(language: Language, count: usize, last: Option<SystemTime>) -> String {
+    let count = usesCount(language, count);
+    last.map_or(count.clone(), |last| format!("{count} · {}", formatDate(language, last)))
+}
+
+/// Total con el periodo que cubren los registros.
+pub fn usageText(language: Language, count: usize, since: Option<SystemTime>) -> String {
+    let count = usesCount(language, count);
+    let Some(since) = since else { return count };
+    let date = formatDate(language, since);
+    match language {
+        Language::Spanish => format!("{count} desde el {date}, cuando empiezan los registros."),
+        Language::English => format!("{count} since {date}, when the logs begin."),
+    }
 }

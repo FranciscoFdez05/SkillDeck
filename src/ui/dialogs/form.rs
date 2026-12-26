@@ -5,21 +5,21 @@ use eframe::egui::{Align, ComboBox, Key, Layout, RichText, Role, TextEdit, Ui, W
 use super::{DialogAction, DialogView};
 use crate::core::storage::files::displayPath;
 use crate::core::workspace::Level;
-use crate::ui::components::controls::{ButtonStyle, button};
+use crate::ui::components::controls::{ButtonStyle, compactMenu, smallButton};
 use crate::ui::theme::{bold, regular};
 
 impl DialogView<'_> {
     pub(super) fn title(&self, ui: &mut Ui, text: &str) {
-        ui.label(RichText::new(text).font(bold(21.0)));
-        ui.add_space(4.0);
+        ui.label(RichText::new(text).font(bold(18.0)));
+        ui.add_space(2.0);
     }
 
     pub(super) fn hint(&self, ui: &mut Ui, text: &str) {
-        ui.label(RichText::new(text).font(regular(13.5)).color(self.context.palette.textMuted));
+        ui.label(RichText::new(text).font(regular(13.0)).color(self.context.palette.textMuted));
     }
 
     pub(super) fn fieldLabel(&self, ui: &mut Ui, text: &str) {
-        ui.label(RichText::new(text).font(bold(15.0)));
+        ui.label(RichText::new(text).font(bold(14.0)));
     }
 
     pub(super) fn showError(&self, ui: &mut Ui) {
@@ -30,8 +30,9 @@ impl DialogView<'_> {
 
     /// Campo de nombre; devuelve si se pulsó Intro.
     pub(super) fn nameField(&self, ui: &mut Ui, name: &mut String) -> bool {
-        self.fieldLabel(ui, self.context.texts.name);
-        let response = ui.add(TextEdit::singleline(name).id_salt("name").desired_width(f32::INFINITY));
+        let label = ui.label(RichText::new(self.context.texts.name).font(bold(14.0)));
+        let edit = TextEdit::singleline(name).id_salt("name").desired_width(f32::INFINITY);
+        let response = ui.add(edit).labelled_by(label.id);
         // Foco inicial, solo la primera vez que aparece el diálogo.
         let focusedId = response.id.with("focused");
         if ui.memory(|memory| memory.focused().is_none())
@@ -52,6 +53,7 @@ impl DialogView<'_> {
             .width(ui.available_width())
             .selected_text(&current)
             .show_ui(ui, |ui| {
+                compactMenu(ui, 150.0);
                 for (index, level) in options.iter().enumerate() {
                     ui.selectable_value(selected, index, self.levelLabel(level));
                 }
@@ -78,27 +80,35 @@ impl DialogView<'_> {
         entered: bool,
         enabled: bool,
     ) -> Option<bool> {
-        ui.add_space(8.0);
+        ui.add_space(4.0);
         let mut result = (entered && enabled).then_some(true);
         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
             let confirmButton =
-                ui.add_enabled_ui(enabled, |ui| button(ui, self.context.palette, confirm, style)).inner;
+                ui.add_enabled_ui(enabled, |ui| smallButton(ui, self.context.palette, confirm, style)).inner;
             if confirmButton.clicked() {
                 result = Some(true);
             }
-            if button(ui, self.context.palette, self.context.texts.cancel, ButtonStyle::Outline).clicked() {
+            if smallButton(ui, self.context.palette, self.context.texts.cancel, ButtonStyle::Outline)
+                .clicked()
+            {
                 result = Some(false);
             }
         });
         result
     }
 
+    pub(super) fn cancelFooter(&self, ui: &mut Ui) -> Option<DialogAction> {
+        self.singleFooter(ui, self.context.texts.cancel, ButtonStyle::Outline)
+    }
+
     pub(super) fn closeFooter(&self, ui: &mut Ui) -> Option<DialogAction> {
-        ui.add_space(8.0);
+        self.singleFooter(ui, self.context.texts.close, ButtonStyle::Primary)
+    }
+
+    fn singleFooter(&self, ui: &mut Ui, label: &str, style: ButtonStyle) -> Option<DialogAction> {
+        ui.add_space(4.0);
         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-            button(ui, self.context.palette, self.context.texts.close, ButtonStyle::Primary)
-                .clicked()
-                .then_some(DialogAction::Close)
+            smallButton(ui, self.context.palette, label, style).clicked().then_some(DialogAction::Close)
         })
         .inner
     }

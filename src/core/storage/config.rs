@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::core::error::{CoreError, CoreResult};
 use crate::core::storage::files;
+use crate::core::storage::marks::Marks;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -24,6 +25,7 @@ pub enum ThemeChoice {
 pub enum SortOrder {
     Name,
     Newest,
+    MostUsed,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -33,6 +35,7 @@ pub struct Config {
     pub theme: ThemeChoice,
     pub sortOrder: SortOrder,
     pub projects: Vec<PathBuf>,
+    pub marks: Marks,
 }
 
 impl Default for Config {
@@ -43,6 +46,7 @@ impl Default for Config {
             theme: ThemeChoice::Dark,
             sortOrder: SortOrder::Name,
             projects: Vec::new(),
+            marks: Marks::default(),
         }
     }
 }

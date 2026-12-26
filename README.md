@@ -22,9 +22,13 @@ Programa de escritorio para ver, crear, ordenar y mejorar tus skills de Claude C
 ## ✨ Características ✨
 
 - **Todo en un sitio:** skills personales, de tus proyectos, de plugins y sincronizadas desde claude.ai, además de los comandos antiguos. Las de plugins y claude.ai son de solo lectura.
-- **Búsqueda y filtros** por nombre, descripción, origen y estado.
+- **Búsqueda y filtros** por nombre, descripción, origen, estado y etiquetas.
+- **Etiquetas y favoritas:** ponle a cada skill las etiquetas que quieras y marca tus favoritas para verlas arriba. Se guardan en SkillDeck, sin tocar las skills.
 - **Nombres repetidos:** avisa y explica cuál usa Claude Code.
+- **Añadir skills:** escribe o pega el texto, o sube un `.md`, un `.txt` o un `.zip` con la carpeta completa. SkillDeck añade la cabecera que falte y propone una descripción. Si ya existe otra igual, pregunta antes de reemplazarla.
 - **Gestión completa:** crear, editar, duplicar, cambiar el nombre, copiar, mover y borrar. Lo borrado va a la papelera.
+- **Usos:** cuántas veces se ha usado cada skill y cuándo, según los registros locales de Claude Code. Si no los entiende, muestra «Sin datos de uso».
+- **Revisión antes de importar:** enseña todos los archivos y avisa de scripts, órdenes automáticas y permisos. No ejecuta nada. También exporta tus skills en `.zip`.
 - **Activar y desactivar** sin mover la skill, con el ajuste oficial `skillOverrides`.
 - **Editor con vista previa**, formulario de campos y plantillas. Solo cambia lo que tocas y conserva los campos que no conoce.
 - **Revisión automática:** cabecera no válida, descripción vaga o larga, archivos que faltan y acciones delicadas que Claude podría lanzar por su cuenta.
@@ -56,19 +60,22 @@ El programa queda en `target\release\SkillDeck.exe`.
 
 1. Al abrirlo verás tus skills personales, las de `~/.claude/skills`.
 2. Para ver las de un proyecto, entra en **Ajustes > Añadir proyecto** y elige su carpeta raíz.
-3. Pulsa **Editar** para cambiar una skill, o el botón de los tres puntos para el resto de acciones.
-4. Si aparece **Nombre repetido**, púlsalo para saber cuál tiene preferencia.
-5. En el editor, abre **Revisión** para ver los avisos e **Historial** para comparar o recuperar una versión anterior.
-6. **Mejorar con IA** envía el texto de `SKILL.md` a Claude mediante tu Claude Code y gasta cuota de tu cuenta. Te avisa antes de empezar, no pide ni guarda claves y no guarda nada hasta que pulses **Guardar**.
+3. Pulsa **Añadir skill** para crear una o subir un archivo. También puedes arrastrarlo a la ventana.
+4. Pulsa **Editar** para cambiar una skill, o el botón de los tres puntos para el resto de acciones.
+5. Si aparece **Nombre repetido**, púlsalo para saber cuál tiene preferencia.
+6. En el editor, abre **Revisión** para ver los avisos e **Historial** para comparar o recuperar una versión anterior.
+7. **Mejorar con IA** envía el texto de `SKILL.md` a Claude mediante tu Claude Code y gasta cuota de tu cuenta. Te avisa antes de empezar, no pide ni guarda claves y no guarda nada hasta que pulses **Guardar**.
+8. Para compartir una skill, elige **Exportar** en el menú de los tres puntos. **Importar** abre directamente un archivo recibido: revisa los avisos antes de confirmar.
+9. Pulsa la estrella de una tarjeta para hacerla favorita y elige **Etiquetas** en su menú para clasificarla.
 
 | Atajo | Acción |
 |---|---|
 | `Ctrl+F` | Buscar |
-| `Ctrl+N` | Nueva skill |
+| `Ctrl+N` | Añadir skill |
 | `Ctrl+S` | Guardar en el editor |
 | `F5` | Volver a leer las skills |
 
-Los ajustes y las copias de seguridad se guardan en `%LOCALAPPDATA%\SkillDeck`. Las copias no se borran solas.
+Los ajustes y las copias de seguridad se guardan en `%LOCALAPPDATA%\SkillDeck`. Las copias no se borran solas. Ahí se guarda también el recuento de usos, porque Claude Code borra sus registros a los 30 días si no lo cambias.
 
 Para probarlo sin tocar tus skills, usa otras carpetas:
 
@@ -83,6 +90,8 @@ Las propuestas y los avisos de errores son bienvenidos en [Issues](https://githu
 ## 📜 Licencia
 
 [MIT](LICENSE)
+
+La fuente Schibsted Grotesk usa la licencia [OFL 1.1](assets/fonts/OFL.txt).
 
 ---
 

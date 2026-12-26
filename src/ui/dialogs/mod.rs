@@ -2,24 +2,26 @@
 
 use std::path::Path;
 
-use eframe::egui::{self, Id, Modal, RichText, ScrollArea, TextEdit, Ui};
+use eframe::egui::{self, Id, Modal, RichText, ScrollArea, Ui};
 
 use crate::core::skill::Skill;
 use crate::core::skill::precedence::Outcome;
 use crate::core::storage::config::Config;
 use crate::core::storage::files::displayPath;
 use crate::core::workspace::Level;
-use crate::ui::components::controls::{ButtonStyle, button};
+use crate::ui::components::controls::{ButtonStyle, smallButton};
 use crate::ui::context::ViewContext;
 use crate::ui::i18n::{conflictText, originLabel};
 use crate::ui::theme::bold;
 
+mod add_dialogs;
 mod editor_dialogs;
 mod form;
 mod settings;
+mod share_dialogs;
 mod types;
 
-pub use types::{Dialog, DialogAction, Leave, NameChange};
+pub use types::{AddForm, Dialog, DialogAction, ImportForm, Leave, NameChange, TagsForm, UsageDetail};
 
 pub struct DialogView<'a> {
     pub context: ViewContext<'a>,
@@ -40,56 +42,37 @@ fn destinations(config: &Config, skill: &Skill) -> Vec<Level> {
 
 impl DialogView<'_> {
     pub fn show(&self, ctx: &egui::Context, dialog: &mut Dialog) -> Option<DialogAction> {
-        let width = if matches!(dialog, Dialog::Settings | Dialog::Conflicts { .. }) { 560.0 } else { 440.0 };
+        let width = match dialog {
+            Dialog::Add(_) | Dialog::Import(_) => 620.0,
+            Dialog::Settings | Dialog::Conflicts { .. } | Dialog::Export { .. } => 480.0,
+            _ => 400.0,
+        };
         let maxWidth = ctx.content_rect().width() - 80.0;
         let modal = Modal::new(Id::unique("dialog"))
             .frame(
                 egui::Frame::popup(&ctx.global_style())
-                    .inner_margin(24.0)
+                    .inner_margin(18.0)
                     .corner_radius(16)
                     .fill(self.context.palette.card),
             )
             .show(ctx, |ui| {
                 ui.set_width(f32::min(width, maxWidth));
+                let spacing = ui.spacing_mut();
+                spacing.item_spacing.y = 6.0;
+                spacing.button_padding = egui::vec2(10.0, 4.0);
+                spacing.interact_size.y = 28.0;
                 self.content(ui, dialog)
             });
-        let closing = modal.should_close();
+        // Lo escrito no se pierde por pulsar fuera sin querer.
+        let hasText = matches!(dialog, Dialog::Add(form) if !form.content.trim().is_empty());
+        let closing = modal.should_close() && !hasText;
         modal.inner.or(closing.then_some(DialogAction::Close))
     }
 
     fn content(&self, ui: &mut Ui, dialog: &mut Dialog) -> Option<DialogAction> {
         let texts = self.context.texts;
         match dialog {
-            Dialog::New { name, description, level, template } => {
-                self.title(ui, texts.newSkill);
-                let entered = self.nameField(ui, name);
-                self.fieldLabel(ui, texts.description);
-                ui.add(
-                    TextEdit::multiline(description)
-                        .id_salt("description")
-                        .desired_rows(3)
-                        .desired_width(f32::INFINITY),
-                );
-                self.hint(ui, texts.descriptionHelp);
-                self.templatePicker(ui, template);
-                let options = levels(self.config);
-                self.levelPicker(ui, &options, level);
-                self.showError(ui);
-                self.footer(ui, texts.create, ButtonStyle::Primary, entered, !name.is_empty()).map(
-                    |confirmed| {
-                        if confirmed {
-                            DialogAction::Create {
-                                name: name.clone(),
-                                description: description.clone(),
-                                level: options[(*level).min(options.len() - 1)].clone(),
-                                template: *template,
-                            }
-                        } else {
-                            DialogAction::Close
-                        }
-                    },
-                )
-            }
+            Dialog::Add(form) => self.add(ui, form),
             Dialog::Name { skill, name, change } => {
                 let label = if *change == NameChange::Rename { texts.rename } else { texts.duplicate };
                 self.title(ui, &format!("{label}: {}", skill.name));
@@ -165,14 +148,14 @@ impl DialogView<'_> {
                 ui.label(texts.changedDetail);
                 self.showError(ui);
                 let mut action = None;
-                ui.add_space(8.0);
+                ui.add_space(4.0);
                 ui.horizontal(|ui| {
                     for (label, style, value) in [
                         (texts.reload, ButtonStyle::Outline, DialogAction::ReloadFromDisk),
                         (texts.replace, ButtonStyle::Danger, DialogAction::ReplaceOnDisk),
                         (texts.cancel, ButtonStyle::Outline, DialogAction::Close),
                     ] {
-                        if button(ui, self.context.palette, label, style).clicked() {
+                        if smallButton(ui, self.context.palette, label, style).clicked() {
                             action = Some(value);
                         }
                     }
@@ -181,6 +164,10 @@ impl DialogView<'_> {
             }
             Dialog::Assistant { wishes } => self.assistant(ui, wishes),
             Dialog::Restore => self.restore(ui),
+            Dialog::Import(form) => self.import(ui, form),
+            Dialog::Export { skill, files } => self.export(ui, skill, files),
+            Dialog::Tags(form) => self.tags(ui, form),
+            Dialog::Usage { skill, detail } => self.usage(ui, skill, detail),
             Dialog::Settings => self.settings(ui),
         }
     }

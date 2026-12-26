@@ -1,6 +1,8 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use crate::core::package::PackageProblem;
+
 /// Errores que la interfaz traduce al idioma elegido.
 #[derive(Debug)]
 pub enum CoreError {
@@ -20,7 +22,10 @@ pub enum CoreError {
         detail: String,
     },
     OutsideRoot(PathBuf),
+    /// No se puede completar la cabecera sin tocar otras líneas.
+    HeaderNotEditable,
     Trash(String),
+    Package(PackageProblem),
     /// La operación principal terminó, pero falló un paso posterior.
     Partial(Box<CoreError>),
 }

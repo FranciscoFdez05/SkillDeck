@@ -2,25 +2,29 @@
 //! están en los submódulos.
 
 use std::path::PathBuf;
+use std::sync::mpsc::Receiver;
 
 use eframe::egui::{self, CentralPanel, Frame, Key, Margin, Modifiers, Ui, ViewportCommand};
 
 use super::context::ViewContext;
-use super::dialogs::{Dialog, Leave};
+use super::dialogs::{AddForm, Dialog, Leave};
 use super::i18n::{Texts, textsFor};
 use super::theme;
 use super::views::editor::Editor;
 use super::views::gallery::Filters;
 use crate::core::claude::discovery::{Locations, scan};
+use crate::core::claude::usage::UsageData;
 use crate::core::skill::Skill;
 use crate::core::skill::precedence::{Conflict, findConflicts};
-use crate::core::skill::templates::Template;
 use crate::core::storage::config::Config;
+use crate::core::storage::marks::Mark;
 use crate::core::workspace::Workspace;
 
+mod add_actions;
 mod dialog_actions;
 mod editor_actions;
 mod gallery_actions;
+mod share_actions;
 mod system;
 mod toast;
 
@@ -37,14 +41,25 @@ pub struct Paths {
 }
 
 pub struct SkillDeckApp {
+    /// Para avisar a la ventana desde otros hilos.
+    ctx: egui::Context,
     workspace: Workspace,
     system: System,
     home: Option<PathBuf>,
     config: Config,
     skills: Vec<Skill>,
     conflicts: Vec<Vec<Conflict>>,
+    /// Favorita y etiquetas de cada skill.
+    marks: Vec<Mark>,
+    /// `None` hasta que se leen los registros por primera vez.
+    usage: Option<UsageData>,
+    usageJob: Option<Receiver<UsageData>>,
+    /// Usos de cada skill, como posiciones en `usage`.
+    uses: Vec<Vec<usize>>,
     filters: Filters,
     selected: Option<PathBuf>,
+    /// Desplaza la galería hasta la tarjeta elegida.
+    reveal: bool,
     editor: Option<Editor>,
     dialog: Option<Dialog>,
     dialogError: Option<String>,
@@ -60,14 +75,20 @@ impl SkillDeckApp {
         theme::installFonts(ctx);
         theme::apply(ctx, config.theme);
         let mut app = Self {
+            ctx: ctx.clone(),
             workspace: Workspace { claudeDir: paths.claudeDir, dataDir: paths.dataDir, trash: system.trash },
             system,
             home: paths.home,
             config,
             skills: Vec::new(),
             conflicts: Vec::new(),
+            marks: Vec::new(),
+            usage: None,
+            usageJob: None,
+            uses: Vec::new(),
             filters: Filters::default(),
             selected: None,
+            reveal: false,
             editor: None,
             dialog: None,
             dialogError: None,
@@ -91,6 +112,9 @@ impl SkillDeckApp {
         let result = scan(&locations);
         self.conflicts = findConflicts(&result.skills);
         self.skills = result.skills;
+        self.assignMarks();
+        self.assignUses();
+        self.startUsage();
         if let Some(warning) = result.warnings.first() {
             self.notifyError(warning);
         }
@@ -111,6 +135,8 @@ impl SkillDeckApp {
         let ctx = ui.ctx().clone();
         self.handleWindow(&ctx);
         self.handleShortcuts(&ctx);
+        self.pollUsage();
+        self.handleDrops(&ctx);
 
         let palette = theme::palette(self.config.theme);
         let frame = Frame::new().fill(palette.background).inner_margin(Margin {
@@ -151,15 +177,14 @@ impl SkillDeckApp {
                 self.saveEditor(false);
             }
         } else if pressed(Modifiers::COMMAND, Key::N) {
-            self.openNewDialog();
+            self.openAddDialog();
         } else if pressed(Modifiers::NONE, Key::F5) {
             self.refresh();
         }
     }
 
-    fn openNewDialog(&mut self) {
-        let (name, description) = (String::new(), String::new());
-        self.openDialog(Dialog::New { name, description, level: 0, template: Template::Blank });
+    fn openAddDialog(&mut self) {
+        self.openDialog(Dialog::Add(AddForm::default()));
     }
 }
 

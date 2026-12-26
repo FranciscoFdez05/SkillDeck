@@ -14,6 +14,7 @@ use crate::core::storage::line_endings::restoreLineEndings;
 
 mod history;
 mod level;
+mod share;
 
 pub use history::versionText;
 pub use level::Level;
@@ -71,15 +72,53 @@ impl Workspace {
         Ok(path)
     }
 
-    pub fn create(&self, level: &Level, name: &str, text: &str) -> CoreResult<PathBuf> {
+    /// Skill nueva con solo su `SKILL.md`. Devuelve la ruta de ese archivo.
+    pub fn create(&self, level: &Level, name: &str, text: &str, replace: bool) -> CoreResult<PathBuf> {
+        self.place(level, name, &[("SKILL.md", text.as_bytes())], replace)
+    }
+
+    /// Escribe una skill entera. Si ya hay algo con ese nombre, falla salvo con
+    /// `replace`, que guarda una copia y manda lo anterior a la papelera.
+    fn place(
+        &self,
+        level: &Level,
+        name: &str,
+        contents: &[(&str, &[u8])],
+        replace: bool,
+    ) -> CoreResult<PathBuf> {
         validateName(name)?;
         let folder = self.pathFor(level, Kind::Skill, name)?;
-        if fs::symlink_metadata(&folder).is_ok() {
+        let exists = fs::symlink_metadata(&folder).is_ok();
+        if exists && !replace {
             return Err(CoreError::AlreadyExists(folder));
         }
-        let file = folder.join("SKILL.md");
-        files::writeAtomic(&file, text.as_bytes())?;
-        Ok(file)
+        if files::isLink(&folder) {
+            return Err(CoreError::Linked(folder));
+        }
+        // Se prepara aparte: si algo falla, no queda una skill a medias.
+        fs::create_dir_all(&self.dataDir).map_err(|e| CoreError::io(&self.dataDir, e))?;
+        let staging = tempfile::Builder::new()
+            .prefix("import-")
+            .tempdir_in(&self.dataDir)
+            .map_err(|e| CoreError::io(&self.dataDir, e))?;
+        let prepared = staging.path().join(name);
+        for (relative, bytes) in contents {
+            let path = prepared.join(relative);
+            files::ensureInside(&prepared, &path)?;
+            files::writeAtomic(&path, bytes)?;
+        }
+        if !exists {
+            files::copyTree(&prepared, &folder, true)?;
+            return Ok(folder.join("SKILL.md"));
+        }
+        let saved = backup::save(&self.dataDir, &folder, "replace")?;
+        (self.trash)(&folder).map_err(CoreError::Trash)?;
+        if let Err(error) = files::copyTree(&prepared, &folder, true) {
+            // Se deja como estaba; si tampoco se puede, queda en la papelera.
+            let _ = files::copyTree(&saved.join("content").join(name), &folder, false);
+            return Err(error);
+        }
+        Ok(folder.join("SKILL.md"))
     }
 
     /// Guarda el texto del editor. `loaded` es el contenido que se abrió: si el
@@ -105,7 +144,7 @@ impl Workspace {
     }
 
     /// Clave con el último tramo cambiado (`sub:a` pasa a `sub:b`).
-    fn renamedKey(skill: &Skill, newName: &str) -> String {
+    pub fn renamedKey(skill: &Skill, newName: &str) -> String {
         match skill.key.rsplit_once(':') {
             Some((parents, _)) => format!("{parents}:{newName}"),
             None => newName.to_owned(),

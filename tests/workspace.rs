@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use skilldeck::core::claude::discovery::{Locations, Scan, scan};
 use skilldeck::core::error::CoreError;
+use skilldeck::core::package;
 use skilldeck::core::skill::precedence::{Outcome, Rule, findConflicts};
 use skilldeck::core::skill::templates::Template;
 use skilldeck::core::skill::{Kind, Origin, Skill};
@@ -118,14 +119,14 @@ fn explainsRepeatedNames() {
 fn createsValidSkillsAndNeverOverwrites() {
     let fixture = Fixture::new();
     let text = Template::Blank.text(Language::Spanish, "nueva", "Resume: esto \"bien\"");
-    fixture.workspace.create(&Level::Personal, "nueva", &text).unwrap();
+    fixture.workspace.create(&Level::Personal, "nueva", &text, false).unwrap();
     let skill = fixture.find("nueva");
     assert_eq!(skill.description, "Resume: esto \"bien\"");
     assert!(!skill.invalidFrontmatter);
-    let again = fixture.workspace.create(&Level::Personal, "nueva", "otra");
+    let again = fixture.workspace.create(&Level::Personal, "nueva", "otra", false);
     assert!(matches!(again, Err(CoreError::AlreadyExists(_))));
     for bad in ["../fuera", "a/b", "C:\\x", "con"] {
-        assert!(fixture.workspace.create(&Level::Personal, bad, "x").is_err());
+        assert!(fixture.workspace.create(&Level::Personal, bad, "x", false).is_err());
     }
     assert_eq!(fs::read_to_string(&skill.file).unwrap(), text);
 }
@@ -323,4 +324,91 @@ fn commandsHaveHistoryToo() {
     let versions = fixture.workspace.history(&command);
     fixture.workspace.restore(&command, &versions[0]).unwrap();
     assert_eq!(fs::read_to_string(&command.file).unwrap(), "uno");
+}
+
+#[test]
+fn exportsAndImportsTheSameSkill() {
+    let fixture = Fixture::new();
+    let text = "---\r\nname: notas\r\ndescription: x\r\nraro: 1\r\n---\r\nHola\r\n";
+    fixture.write("home/.claude/skills/notas/SKILL.md", text);
+    fixture.write("home/.claude/skills/notas/scripts/a.py", "print(1)");
+    fixture.write("home/.claude/skills/notas/.git/config", "secreto");
+    let skill = fixture.find("notas");
+    let zip = fixture.root.path().join("notas.zip");
+    fixture.workspace.export(&skill, &zip).unwrap();
+    let package = package::read(&zip).unwrap();
+    assert_eq!(
+        package.files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(),
+        ["SKILL.md", "scripts/a.py"]
+    );
+    assert_eq!(package.risks.len(), 1);
+
+    let import = |level: &Level, name: &str| fixture.workspace.import(&package, level, name, "x", false);
+    assert!(matches!(import(&Level::Personal, "notas"), Err(CoreError::AlreadyExists(_))));
+    assert!(matches!(import(&Level::Personal, "../fuera"), Err(CoreError::InvalidName)));
+    assert_eq!(fs::read_to_string(&skill.file).unwrap(), text);
+    let project = Level::Project(fixture.project.clone());
+    let file = import(&project, "notas").unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), text, "sin cambios si no cambia el nombre");
+    assert_eq!(fs::read_to_string(file.with_file_name("scripts").join("a.py")).unwrap(), "print(1)");
+    let renamed = import(&Level::Personal, "apuntes").unwrap();
+    assert_eq!(fs::read_to_string(renamed).unwrap(), text.replace("name: notas", "name: apuntes"));
+    // No quedan restos de la preparación.
+    let leftovers = fs::read_dir(&fixture.workspace.dataDir).unwrap().flatten();
+    assert_eq!(leftovers.filter(|e| e.file_name().to_string_lossy().starts_with("import-")).count(), 0);
+}
+
+#[test]
+fn replacesOnlyWhenAskedAndKeepsABackup() {
+    let fixture = Fixture::new();
+    fixture.write("home/.claude/skills/notas/SKILL.md", "vieja");
+    fixture.write("home/.claude/skills/notas/extra.txt", "x");
+    let source = fixture.write("Notas sueltas.md", "# Notas\n\nOrdena las notas.\n");
+    let package = package::read(&source).unwrap();
+    let import = |replace| {
+        fixture.workspace.import(&package, &Level::Personal, "notas", &package.description, replace)
+    };
+    assert!(matches!(import(false), Err(CoreError::AlreadyExists(_))));
+    let old = fixture.find("notas");
+    assert_eq!((old.preview[0].as_str(), fixture.backups(old.target())), ("vieja", 0));
+    let file = import(true).unwrap();
+    let expected = "---\nname: notas\ndescription: Ordena las notas.\n---\n\n# Notas\n\nOrdena las notas.\n";
+    assert_eq!(fs::read_to_string(&file).unwrap(), expected);
+    assert!(!file.with_file_name("extra.txt").exists(), "no se mezclan las dos");
+    let skill = fixture.find("notas");
+    let versions = fixture.workspace.history(&skill);
+    assert_eq!(versionText(&skill, &versions[0]).unwrap(), "vieja");
+    assert_eq!(fs::read_to_string(&source).unwrap(), "# Notas\n\nOrdena las notas.\n");
+}
+
+#[cfg(windows)]
+#[test]
+fn neverReplacesALink() {
+    let fixture = Fixture::new();
+    let real = fixture.write("fuera/notas/SKILL.md", "ajena");
+    let skills = fixture.workspace.claudeDir.join("skills");
+    fs::create_dir_all(&skills).unwrap();
+    let made = std::process::Command::new("cmd")
+        .args(["/c", "mklink", "/J"])
+        .args(
+            [skills.join("notas"), real.parent().unwrap().into()]
+                .map(|p| p.display().to_string().replace('/', "\\")),
+        )
+        .output()
+        .unwrap();
+    assert!(made.status.success());
+    let result = fixture.workspace.create(&Level::Personal, "notas", "x", true);
+    assert!(matches!(result, Err(CoreError::Linked(_))));
+    assert_eq!(fs::read_to_string(&real).unwrap(), "ajena");
+}
+
+#[test]
+fn exportsCommandsAsSkills() {
+    let fixture = Fixture::new();
+    fixture.write("home/.claude/commands/git/ramas.md", "Lista las ramas.\n");
+    let zip = fixture.root.path().join("ramas.zip");
+    fixture.workspace.export(&fixture.find("git:ramas"), &zip).unwrap();
+    let package = package::read(&zip).unwrap();
+    assert_eq!((package.name.as_str(), package.files.len()), ("ramas", 1));
+    assert_eq!(package.files[0].text(), Some("Lista las ramas.\n"));
 }

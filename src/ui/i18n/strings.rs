@@ -10,7 +10,7 @@ macro_rules! texts {
 
 texts! {
     search: "Buscar por nombre o descripción", "Search by name or description";
-    newSkill: "Nueva skill", "New skill";
+    addSkill: "Añadir skill", "Add skill";
     settings: "Ajustes", "Settings";
     all: "Todas", "All";
     personal: "Personal", "Personal";
@@ -179,5 +179,71 @@ texts! {
     restoreDetail:
         "Antes se guarda una copia de lo que hay ahora. Los archivos añadidos después se quedan como están.",
         "What is there now is backed up first. Files added later stay as they are.";
+    sortMostUsed: "Más usadas", "Most used";
+    usage: "Usos", "Usage";
+    noUsageData: "Sin datos de uso", "No usage data";
+    usageLoading: "Leyendo los registros de Claude Code...", "Reading the Claude Code logs...";
+    usageUnknown:
+        "Sin datos: no hay registros de Claude Code o tienen un formato que SkillDeck no entiende.",
+        "No data: there are no Claude Code logs or their format is one SkillDeck does not understand.";
+    usageHelp:
+        "Sale de los registros de Claude Code en este equipo y cuenta los usos de este nombre.",
+        "Taken from the Claude Code logs on this computer. It counts the uses of this name.";
+    usedByClaude: "La usó Claude", "Used by Claude";
+    usedByCommand: "Con el comando", "With the command";
+    import: "Importar", "Import";
+    importTitle: "Importar skill", "Import skill";
+    importSafe:
+        "Al importar solo se copian los archivos: no se ejecuta nada. Después, Claude Code podrá usar la skill, así que revísala antes.",
+        "Importing only copies the files: nothing is run. Afterwards Claude Code will be able to use the skill, so review it first.";
+    importWarnings: "Qué revisar", "What to review";
+    importNoWarnings:
+        "No se han encontrado scripts, órdenes automáticas ni permisos.",
+        "No scripts, automatic commands or permissions were found.";
+    imported: "Skill importada", "Skill imported";
+    files: "Archivos", "Files";
+    filesHelp: "Pulsa uno para ver su contenido.", "Click one to see its contents.";
+    binaryFile: "No es texto, así que no se puede mostrar.", "It is not text, so it cannot be shown.";
+    cutFile: "Es muy largo y solo se muestra el principio.", "It is very long and only the beginning is shown.";
+    ignoredFiles: "Están fuera de la skill y no se importan:", "Outside the skill, not imported:";
+    exportTo: "Exportar...", "Export...";
+    exportTitle: "Exportar skill", "Export skill";
+    exportWarning:
+        "Antes de compartirla, comprueba que no lleva claves ni datos personales.",
+        "Before sharing it, check that it has no keys or personal data.";
+    exportStart: "Elegir dónde guardar", "Choose where to save";
+    exported: "Skill exportada", "Skill exported";
+    write: "Escribirla", "Write it";
+    upload: "Subir un fichero", "Upload a file";
+    content: "Contenido", "Content";
+    contentHint:
+        "Escribe o pega aquí las instrucciones. Si lo dejas vacío, se usa la plantilla.",
+        "Write or paste the instructions here. If you leave it empty, the template is used.";
+    headerAdded:
+        "SkillDeck añade el nombre y la descripción a la cabecera si faltan o los cambias.",
+        "SkillDeck adds the name and description to the header if they are missing or you change them.";
+    headerBroken:
+        "La cabecera no es YAML válido: se guardará tal cual y Claude Code ignorará sus campos.",
+        "The header is not valid YAML: it will be saved as it is and Claude Code will ignore its fields.";
+    dropHere: "Arrastra aquí un .md, .txt o .zip", "Drag a .md, .txt or .zip here";
+    dropHelp:
+        "Antes de guardar verás su contenido. No se ejecuta nada.",
+        "You will see its contents before saving. Nothing is run.";
+    chooseFile: "Elegir fichero...", "Choose file...";
+    oneFile: "Añade los ficheros de uno en uno.", "Add the files one at a time.";
+    replaceQuestion:
+        "Ya hay una skill con ese nombre en esa ubicación. Si la reemplazas, la anterior irá a la papelera y SkillDeck guardará una copia.",
+        "There is already a skill with that name in that location. If you replace it, the old one goes to the Recycle Bin and SkillDeck keeps a backup.";
+    favorite: "Favorita", "Favorite";
+    addFavorite: "Marcar como favorita", "Add to favorites";
+    removeFavorite: "Quitar de favoritas", "Remove from favorites";
+    tags: "Etiquetas", "Tags";
+    editTags: "Etiquetas...", "Tags...";
+    tagsHelp:
+        "Pulsa una para ponerla o quitarla. Se guardan en SkillDeck, no en la skill.",
+        "Click one to add or remove it. They are stored in SkillDeck, not in the skill.";
+    newTag: "Etiqueta nueva", "New tag";
+    add: "Añadir", "Add";
+    tagsSaved: "Etiquetas guardadas", "Tags saved";
     restored: "Versión restaurada", "Version restored";
 }

@@ -77,14 +77,18 @@ fn copyInto(source: &Path, destination: &Path, strict: bool) -> CoreResult<()> {
     Ok(())
 }
 
-/// Archivos de una carpeta, como rutas relativas y sin seguir enlaces.
-pub fn listFiles(root: &Path) -> CoreResult<Vec<PathBuf>> {
+/// Archivos de una carpeta, como rutas relativas. No sigue enlaces: falla si
+/// `strict`, o los omite si no.
+pub fn listFiles(root: &Path, strict: bool) -> CoreResult<Vec<PathBuf>> {
     let mut found = Vec::new();
     let mut pending = vec![root.to_path_buf()];
     while let Some(folder) = pending.pop() {
         for entry in fs::read_dir(&folder).map_err(|e| CoreError::io(&folder, e))? {
             let path = entry.map_err(|e| CoreError::io(&folder, e))?.path();
             if isLink(&path) {
+                if strict {
+                    return Err(CoreError::Linked(path));
+                }
                 continue;
             }
             if path.is_dir() {

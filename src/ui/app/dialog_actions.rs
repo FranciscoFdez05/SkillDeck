@@ -4,6 +4,8 @@ use eframe::egui::{self, ViewportCommand};
 
 use super::{SkillDeckApp, viewContext};
 use crate::core::error::{CoreError, CoreResult};
+use crate::core::skill::Skill;
+use crate::core::workspace::Workspace;
 use crate::ui::dialogs::{DialogAction, DialogView, Leave, NameChange};
 use crate::ui::i18n::{assistantErrorText, errorText};
 use crate::ui::theme;
@@ -29,33 +31,29 @@ impl SkillDeckApp {
         let texts = self.texts();
         match action {
             DialogAction::Close => self.dialog = None,
-            DialogAction::Create { name, description, level, template } => {
-                let result = self.workspace.create(
-                    &level,
-                    &name,
-                    &template.text(self.config.language, &name, &description),
-                );
-                let created = result.as_ref().ok().cloned();
-                self.finish(result.map(|_| ()), texts.created);
-                // Se abre directamente para escribir las instrucciones.
-                if let Some(skill) = self.skills.iter().find(|skill| Some(&skill.file) == created.as_ref()) {
-                    self.selected = created;
-                    self.editor = Editor::open(skill.clone()).ok();
-                }
-            }
+            DialogAction::Create { level, replace } => self.createSkill(&level, replace),
+            DialogAction::ChooseFile => self.chooseImport(),
+            DialogAction::SetTags { id, tags } => self.saveTags(&id, tags),
             DialogAction::ApplyName { skill, name, change: NameChange::Duplicate } => {
                 self.finish(self.workspace.duplicate(&skill, &name), texts.duplicated);
             }
             DialogAction::ApplyName { skill, name, change: NameChange::Rename } => {
                 self.finish(self.workspace.rename(&skill, &name, &self.skills), texts.renamed);
+                let moved = Skill { key: Workspace::renamedKey(&skill, &name), ..skill.clone() };
+                self.carryMarks(&skill, Some(&moved));
             }
             DialogAction::Transfer { skill, level, moving: true } => {
                 self.finish(self.workspace.moveTo(&skill, &level, &self.skills), texts.moved);
+                let moved = Skill { origin: level.origin(), ..skill.clone() };
+                self.carryMarks(&skill, Some(&moved));
             }
             DialogAction::Transfer { skill, level, moving: false } => {
                 self.finish(self.workspace.copyTo(&skill, &level), texts.copied);
             }
-            DialogAction::Delete { skill } => self.finish(self.workspace.delete(&skill), texts.deleted),
+            DialogAction::Delete { skill } => {
+                self.finish(self.workspace.delete(&skill), texts.deleted);
+                self.carryMarks(&skill, None);
+            }
             DialogAction::Discard(leave) => {
                 self.dialog = None;
                 self.editor = None;
@@ -73,6 +71,8 @@ impl SkillDeckApp {
                 let result = self.restoreVersion();
                 self.finish(result, texts.restored);
             }
+            DialogAction::Import { level, replace } => self.importPackage(&level, replace),
+            DialogAction::Export { skill } => self.exportSkill(&skill),
             DialogAction::ReplaceOnDisk => self.saveEditor(true),
             DialogAction::ReloadFromDisk => {
                 if let Some(editor) = &mut self.editor {

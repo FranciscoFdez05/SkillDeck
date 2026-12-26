@@ -4,11 +4,13 @@
 //! - `storage`: archivos, copias de seguridad y ajustes de SkillDeck.
 //! - `claude`: lo que se lee y escribe en la configuración de Claude Code.
 //! - `diff`: diferencias entre dos textos.
+//! - `package`: skills en `.zip`, con sus comprobaciones.
 //! - `workspace`: acciones del usuario, que combinan todo lo anterior.
 
 pub mod claude;
 pub mod diff;
 pub mod error;
+pub mod package;
 pub mod skill;
 pub mod storage;
 pub mod workspace;

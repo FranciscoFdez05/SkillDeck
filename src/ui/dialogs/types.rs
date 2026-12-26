@@ -1,5 +1,9 @@
+use std::collections::BTreeSet;
 use std::path::PathBuf;
+use std::time::SystemTime;
 
+use crate::core::claude::usage::Use;
+use crate::core::package::Package;
 use crate::core::skill::Skill;
 use crate::core::skill::precedence::Conflict;
 use crate::core::skill::templates::Template;
@@ -18,8 +22,63 @@ pub enum Leave {
     Quit,
 }
 
+/// Skill nueva que se está escribiendo.
+pub struct AddForm {
+    pub name: String,
+    pub description: String,
+    /// Última descripción propuesta: si coincide, no se ha tocado a mano.
+    pub proposed: String,
+    pub content: String,
+    pub level: usize,
+    pub template: Template,
+    /// Se va a subir un archivo en vez de escribirla.
+    pub upload: bool,
+    /// Nombre y ubicación donde ya hay otra, para preguntar antes de reemplazarla.
+    pub conflict: Option<(String, usize)>,
+}
+
+impl Default for AddForm {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            description: String::new(),
+            proposed: String::new(),
+            content: String::new(),
+            level: 0,
+            template: Template::Blank,
+            upload: false,
+            conflict: None,
+        }
+    }
+}
+
+pub struct TagsForm {
+    pub skill: Skill,
+    pub selected: BTreeSet<String>,
+    /// Todas las que hay en uso, más las que se acaban de escribir.
+    pub known: BTreeSet<String>,
+    pub input: String,
+}
+
+/// Skill leída de un archivo, a falta de confirmar.
+pub struct ImportForm {
+    pub package: Package,
+    pub name: String,
+    pub description: String,
+    pub level: usize,
+    pub conflict: Option<(String, usize)>,
+    /// Archivo cuyo contenido se está viendo.
+    pub shown: Option<usize>,
+}
+
+pub enum UsageDetail {
+    Loading,
+    Unknown,
+    Known { uses: Vec<Use>, since: Option<SystemTime> },
+}
+
 pub enum Dialog {
-    New { name: String, description: String, level: usize, template: Template },
+    Add(AddForm),
     Name { skill: Skill, name: String, change: NameChange },
     Transfer { skill: Skill, level: usize, moving: bool },
     Delete { skill: Skill },
@@ -28,18 +87,50 @@ pub enum Dialog {
     ChangedOnDisk,
     Assistant { wishes: String },
     Restore,
+    Import(ImportForm),
+    Export { skill: Skill, files: Vec<(PathBuf, u64)> },
+    Tags(TagsForm),
+    Usage { skill: Skill, detail: UsageDetail },
     Settings,
 }
 
 pub enum DialogAction {
     Close,
-    Create { name: String, description: String, level: Level, template: Template },
-    ApplyName { skill: Skill, name: String, change: NameChange },
-    Transfer { skill: Skill, level: Level, moving: bool },
-    Delete { skill: Skill },
+    /// Los datos se leen del diálogo abierto.
+    Create {
+        level: Level,
+        replace: bool,
+    },
+    ChooseFile,
+    SetTags {
+        id: String,
+        tags: BTreeSet<String>,
+    },
+    ApplyName {
+        skill: Skill,
+        name: String,
+        change: NameChange,
+    },
+    Transfer {
+        skill: Skill,
+        level: Level,
+        moving: bool,
+    },
+    Delete {
+        skill: Skill,
+    },
     Discard(Leave),
-    StartAssistant { wishes: String },
+    StartAssistant {
+        wishes: String,
+    },
     RestoreVersion,
+    Import {
+        level: Level,
+        replace: bool,
+    },
+    Export {
+        skill: Skill,
+    },
     ReplaceOnDisk,
     ReloadFromDisk,
     SetLanguage(Language),

@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use crate::core::skill::{Kind, Origin, Skill, frontmatter};
 use crate::core::storage::files;
 
-const PREVIEW_LINES: usize = 16;
-const PREVIEW_COLUMNS: usize = 160;
+const PREVIEW_LINES: usize = 24;
+const PREVIEW_COLUMNS: usize = 240;
 
 pub(super) fn fileName(path: &Path) -> String {
     path.file_name().unwrap_or_default().to_string_lossy().into_owned()

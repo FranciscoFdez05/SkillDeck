@@ -18,12 +18,17 @@ impl SkillDeckApp {
             context: viewContext(&self.config, self.home.as_ref()),
             skills: &self.skills,
             conflicts: &self.conflicts,
+            marks: &self.marks,
+            usage: self.usage.as_ref(),
+            uses: &self.uses,
             selected: self.selected.as_ref(),
+            reveal: std::mem::take(&mut self.reveal),
             logo: &self.logo,
         };
         match view.show(ui, &mut self.filters, &mut self.config.sortOrder) {
             None => {}
-            Some(GalleryAction::NewSkill) => self.openNewDialog(),
+            Some(GalleryAction::AddSkill) => self.openAddDialog(),
+            Some(GalleryAction::Import) => self.chooseImport(),
             Some(GalleryAction::Settings) => self.openDialog(Dialog::Settings),
             Some(GalleryAction::SortChanged) => self.saveConfig(),
             Some(GalleryAction::Card(index, action)) => self.handleCard(ui.ctx(), index, action),
@@ -55,6 +60,13 @@ impl SkillDeckApp {
             CardAction::Copy => self.openDialog(Dialog::Transfer { skill, level: 0, moving: false }),
             CardAction::Move => self.openDialog(Dialog::Transfer { skill, level: 0, moving: true }),
             CardAction::Toggle => self.toggle(&skill),
+            CardAction::Favorite => self.toggleFavorite(&skill),
+            CardAction::Tags => self.openTags(skill, index),
+            CardAction::Export => self.openExport(skill),
+            CardAction::ShowUsage => {
+                let detail = self.usageDetail(index);
+                self.openDialog(Dialog::Usage { skill, detail });
+            }
             CardAction::Delete => self.openDialog(Dialog::Delete { skill }),
             CardAction::ShowConflicts => {
                 let others = self.conflicts[index]

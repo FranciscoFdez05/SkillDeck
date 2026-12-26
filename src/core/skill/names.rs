@@ -6,7 +6,7 @@ pub const MAX_NAME_CHARS: usize = 64;
 
 /// Claude Code nunca carga una skill propia con estos nombres, y "synced" es la
 /// carpeta donde descarga las skills de claude.ai.
-const CLAUDE_NAMES: [&str; 4] = ["ship", "ship-local", "steward", "synced"];
+const CLAUDE_NAMES: [&str; 5] = ["ship", "ship-local", "steward", "synced", "anthropic-skills"];
 
 const DEVICE_NAMES: [&str; 4] = ["con", "prn", "aux", "nul"];
 
@@ -65,6 +65,7 @@ mod tests {
             "lpt9",
             "synced",
             "ship",
+            "anthropic-skills",
             "a:b",
             "a\0",
             long.as_str(),

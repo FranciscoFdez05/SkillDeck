@@ -203,15 +203,8 @@ pub fn review(text: &str, kind: Kind, exists: &dyn Fn(&str) -> bool) -> Vec<Issu
             add(Severity::Warning, kind, line);
         }
     }
-    let tools = match fields.iter().find(|(name, _)| name == "allowed-tools") {
-        Some((_, FieldValue::Text(text))) => splitTools(text),
-        Some((_, FieldValue::List(items))) => items.clone(),
-        _ => Vec::new(),
-    };
-    for tool in tools {
-        let broad = ["Bash", "PowerShell", "*"].contains(&tool.as_str())
-            || ["Bash(*)", "PowerShell(*)"].contains(&tool.as_str());
-        if broad {
+    for tool in allowedTools(&fields) {
+        if isBroadTool(&tool) {
             add(Severity::Warning, IssueKind::BroadTools(tool), fieldLine("allowed-tools"));
         }
     }
@@ -261,6 +254,20 @@ pub fn review(text: &str, kind: Kind, exists: &dyn Fn(&str) -> bool) -> Vec<Issu
     }
     issues.sort_by_key(|issue| (issue.severity, issue.line));
     issues
+}
+
+/// Herramientas de `allowed-tools`, escritas como texto o como lista.
+pub fn allowedTools(fields: &[(String, FieldValue)]) -> Vec<String> {
+    match fields.iter().find(|(name, _)| name == "allowed-tools") {
+        Some((_, FieldValue::Text(text))) => splitTools(text),
+        Some((_, FieldValue::List(items))) => items.clone(),
+        _ => Vec::new(),
+    }
+}
+
+/// Permite cualquier orden sin preguntar.
+pub fn isBroadTool(tool: &str) -> bool {
+    ["Bash", "PowerShell", "*", "Bash(*)", "PowerShell(*)"].contains(&tool)
 }
 
 fn splitWords(text: &str) -> Vec<String> {
