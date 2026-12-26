@@ -8,6 +8,7 @@
 //! - `workspace`: acciones del usuario, que combinan todo lo anterior.
 
 pub mod claude;
+pub mod cleanup;
 pub mod diff;
 pub mod error;
 pub mod package;

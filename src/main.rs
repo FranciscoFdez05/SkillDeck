@@ -22,7 +22,7 @@ fn main() {
         eframe::icon_data::from_png_bytes(include_bytes!("../assets/logo-128.png")).unwrap_or_default();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("SkillDeck")
+            .with_title(concat!("SkillDeck ", env!("CARGO_PKG_VERSION")))
             .with_inner_size([1240.0, 860.0])
             .with_min_inner_size([620.0, 480.0])
             .with_icon(icon),

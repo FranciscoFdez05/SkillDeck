@@ -2,17 +2,16 @@
 
 use std::collections::HashMap;
 
-const MAX_DEPTH: usize = 12;
-const MAX_PATH_CHARS: usize = 180;
+use super::Limits;
 
 /// Ruta con `/`, o `None` si pudiera salir de su carpeta o Windows la leyera de
 /// otra forma. No se corrige nada: una ruta rara invalida el paquete.
-pub fn cleanPath(original: &str) -> Option<String> {
+pub fn cleanPath(original: &str, limits: &Limits) -> Option<String> {
     let path = original.replace('\\', "/");
     let path = path.strip_suffix('/').unwrap_or(&path);
     let parts: Vec<&str> = path.split('/').collect();
-    let valid = parts.len() <= MAX_DEPTH
-        && path.chars().count() <= MAX_PATH_CHARS
+    let valid = parts.len() <= limits.depth
+        && path.chars().count() <= limits.pathChars
         && parts.iter().all(|part| isSafePart(part));
     valid.then(|| path.to_owned())
 }
@@ -66,7 +65,11 @@ impl KnownPaths {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::super::SKILL_LIMITS;
+
+    fn cleanPath(original: &str) -> Option<String> {
+        super::cleanPath(original, &SKILL_LIMITS)
+    }
 
     #[test]
     fn acceptsNormalPaths() {
@@ -94,7 +97,7 @@ mod tests {
         ] {
             assert_eq!(cleanPath(bad), None, "{bad:?}");
         }
-        assert_eq!(cleanPath(&"a/".repeat(MAX_DEPTH + 1)), None);
-        assert_eq!(cleanPath(&"a".repeat(MAX_PATH_CHARS + 1)), None);
+        assert_eq!(cleanPath(&"a/".repeat(SKILL_LIMITS.depth + 1)), None);
+        assert_eq!(cleanPath(&"a".repeat(SKILL_LIMITS.pathChars + 1)), None);
     }
 }

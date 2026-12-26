@@ -1,4 +1,4 @@
-//! Acciones de la galería y de sus tarjetas.
+//! Acciones de la ventana principal y de la skill elegida.
 
 use std::path::Path;
 
@@ -7,10 +7,9 @@ use eframe::egui::{self, Ui};
 use super::{SkillDeckApp, viewContext};
 use crate::core::error::CoreError;
 use crate::core::skill::{Origin, Skill};
-use crate::ui::components::card::CardAction;
 use crate::ui::dialogs::{Dialog, NameChange};
-use crate::ui::views::editor::Editor;
-use crate::ui::views::gallery::{GalleryAction, GalleryView};
+use crate::ui::views::editor::{Editor, Tab};
+use crate::ui::views::gallery::{GalleryAction, GalleryView, SkillAction};
 
 impl SkillDeckApp {
     pub(super) fn drawGallery(&mut self, ui: &mut Ui) {
@@ -21,54 +20,71 @@ impl SkillDeckApp {
             marks: &self.marks,
             usage: self.usage.as_ref(),
             uses: &self.uses,
+            costs: &self.costs,
+            workspace: &self.workspace,
+            latestVersions: &self.latestVersions,
             selected: self.selected.as_ref(),
             reveal: std::mem::take(&mut self.reveal),
-            logo: &self.logo,
         };
         match view.show(ui, &mut self.filters, &mut self.config.sortOrder) {
             None => {}
             Some(GalleryAction::AddSkill) => self.openAddDialog(),
             Some(GalleryAction::Import) => self.chooseImport(),
             Some(GalleryAction::Settings) => self.openDialog(Dialog::Settings),
+            Some(GalleryAction::Refresh) => self.refresh(),
+            Some(GalleryAction::Cleanup) => self.openCleanup(),
+            Some(GalleryAction::OpenBackups) => self.openBackups(),
+            Some(GalleryAction::BackupAll) => self.backupAll(),
+            Some(GalleryAction::RestoreBackup) => self.openRestore(),
+            Some(GalleryAction::Licenses) => self.openDialog(Dialog::Licenses),
+            Some(GalleryAction::About) => self.openDialog(Dialog::About),
+            Some(GalleryAction::Quit) => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close),
             Some(GalleryAction::SortChanged) => self.saveConfig(),
-            Some(GalleryAction::Card(index, action)) => self.handleCard(ui.ctx(), index, action),
+            Some(GalleryAction::Skill(index, action)) => self.handleSkill(ui.ctx(), index, action),
         }
     }
 
-    pub(super) fn handleCard(&mut self, ctx: &egui::Context, index: usize, action: CardAction) {
+    pub(super) fn handleSkill(&mut self, ctx: &egui::Context, index: usize, action: SkillAction) {
         let skill = self.skills[index].clone();
         self.selected = Some(skill.file.clone());
         match action {
-            CardAction::Select => {}
-            CardAction::Edit => match Editor::open(skill) {
+            SkillAction::Select => {}
+            SkillAction::Edit => match Editor::open(skill) {
                 Ok(editor) => self.editor = Some(editor),
                 Err(error) => self.notifyError(&error),
             },
-            CardAction::OpenFolder => self.openFolder(&skill.folder),
-            CardAction::CopyCommand => {
+            SkillAction::ShowVersions => match Editor::open(skill) {
+                Ok(mut editor) => {
+                    editor.showTab(Tab::Versions);
+                    self.editor = Some(editor);
+                }
+                Err(error) => self.notifyError(&error),
+            },
+            SkillAction::OpenFolder => self.openFolder(&skill.folder),
+            SkillAction::CopyCommand => {
                 ctx.copy_text(skill.command);
                 self.notify(self.texts().commandCopied);
             }
-            CardAction::Duplicate => {
+            SkillAction::Duplicate => {
                 let name = self.freeName(&skill);
                 self.openDialog(Dialog::Name { skill, name, change: NameChange::Duplicate });
             }
-            CardAction::Rename => {
+            SkillAction::Rename => {
                 let name = skill.shortName().to_owned();
                 self.openDialog(Dialog::Name { skill, name, change: NameChange::Rename });
             }
-            CardAction::Copy => self.openDialog(Dialog::Transfer { skill, level: 0, moving: false }),
-            CardAction::Move => self.openDialog(Dialog::Transfer { skill, level: 0, moving: true }),
-            CardAction::Toggle => self.toggle(&skill),
-            CardAction::Favorite => self.toggleFavorite(&skill),
-            CardAction::Tags => self.openTags(skill, index),
-            CardAction::Export => self.openExport(skill),
-            CardAction::ShowUsage => {
+            SkillAction::Copy => self.openDialog(Dialog::Transfer { skill, level: 0, moving: false }),
+            SkillAction::Move => self.openDialog(Dialog::Transfer { skill, level: 0, moving: true }),
+            SkillAction::Toggle => self.toggle(&skill),
+            SkillAction::Favorite => self.toggleFavorite(&skill),
+            SkillAction::Tags => self.openTags(skill, index),
+            SkillAction::Export => self.openExport(skill),
+            SkillAction::ShowUsage => {
                 let detail = self.usageDetail(index);
                 self.openDialog(Dialog::Usage { skill, detail });
             }
-            CardAction::Delete => self.openDialog(Dialog::Delete { skill }),
-            CardAction::ShowConflicts => {
+            SkillAction::Delete => self.openDialog(Dialog::Delete { skill }),
+            SkillAction::ShowConflicts => {
                 let others = self.conflicts[index]
                     .iter()
                     .map(|conflict| (self.skills[conflict.other].clone(), *conflict))
@@ -76,6 +92,12 @@ impl SkillDeckApp {
                 self.openDialog(Dialog::Conflicts { skill, others });
             }
         }
+    }
+
+    pub(super) fn openBackups(&mut self) {
+        let folder = self.workspace.dataDir.join("backups");
+        let _ = std::fs::create_dir_all(&folder);
+        self.openFolder(&folder);
     }
 
     pub(super) fn openFolder(&mut self, folder: &Path) {

@@ -1,8 +1,9 @@
 //! Estado de la aplicación y ciclo de dibujo. Las acciones de cada pantalla
 //! están en los submódulos.
 
+use std::cell::OnceCell;
 use std::path::PathBuf;
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, Sender};
 
 use eframe::egui::{self, CentralPanel, Frame, Key, Margin, Modifiers, Ui, ViewportCommand};
 
@@ -13,25 +14,26 @@ use super::theme;
 use super::views::editor::Editor;
 use super::views::gallery::Filters;
 use crate::core::claude::discovery::{Locations, scan};
-use crate::core::claude::usage::UsageData;
+use crate::core::claude::usage::{Cost, UsageData};
 use crate::core::skill::Skill;
 use crate::core::skill::precedence::{Conflict, findConflicts};
+use crate::core::storage::backup::Version;
 use crate::core::storage::config::Config;
 use crate::core::storage::marks::Mark;
 use crate::core::workspace::Workspace;
 
 mod add_actions;
+mod cleanup_actions;
 mod dialog_actions;
 mod editor_actions;
 mod gallery_actions;
+mod restore_actions;
 mod share_actions;
+mod status;
 mod system;
-mod toast;
 
+use status::Notice;
 pub use system::System;
-use toast::Toast;
-
-const LOGO: &[u8] = include_bytes!("../../../assets/logo-128.png");
 
 pub struct Paths {
     pub claudeDir: PathBuf,
@@ -41,8 +43,6 @@ pub struct Paths {
 }
 
 pub struct SkillDeckApp {
-    /// Para avisar a la ventana desde otros hilos.
-    ctx: egui::Context,
     workspace: Workspace,
     system: System,
     home: Option<PathBuf>,
@@ -54,17 +54,21 @@ pub struct SkillDeckApp {
     /// `None` hasta que se leen los registros por primera vez.
     usage: Option<UsageData>,
     usageJob: Option<Receiver<UsageData>>,
+    usageWorker: Sender<Sender<UsageData>>,
     /// Usos de cada skill, como posiciones en `usage`.
     uses: Vec<Vec<usize>>,
+    /// Tokens de cada skill; `None` si no se han podido medir.
+    costs: Vec<Option<Cost>>,
+    /// Última versión guardada de cada skill; se rellena al ver su ficha.
+    latestVersions: Vec<OnceCell<Option<Version>>>,
     filters: Filters,
     selected: Option<PathBuf>,
-    /// Desplaza la galería hasta la tarjeta elegida.
+    /// Desplaza la lista hasta la skill elegida.
     reveal: bool,
     editor: Option<Editor>,
     dialog: Option<Dialog>,
     dialogError: Option<String>,
-    toast: Option<Toast>,
-    logo: egui::TextureHandle,
+    notice: Option<Notice>,
     wasFocused: bool,
     allowClose: bool,
 }
@@ -74,8 +78,9 @@ impl SkillDeckApp {
         let config = Config::load(&paths.dataDir);
         theme::installFonts(ctx);
         theme::apply(ctx, config.theme);
+        let usageWorker =
+            share_actions::usageWorker(ctx.clone(), paths.claudeDir.clone(), paths.dataDir.clone());
         let mut app = Self {
-            ctx: ctx.clone(),
             workspace: Workspace { claudeDir: paths.claudeDir, dataDir: paths.dataDir, trash: system.trash },
             system,
             home: paths.home,
@@ -85,15 +90,17 @@ impl SkillDeckApp {
             marks: Vec::new(),
             usage: None,
             usageJob: None,
+            usageWorker,
             uses: Vec::new(),
+            costs: Vec::new(),
+            latestVersions: Vec::new(),
             filters: Filters::default(),
             selected: None,
             reveal: false,
             editor: None,
             dialog: None,
             dialogError: None,
-            toast: None,
-            logo: loadLogo(ctx),
+            notice: None,
             wasFocused: true,
             allowClose: false,
         };
@@ -112,6 +119,7 @@ impl SkillDeckApp {
         let result = scan(&locations);
         self.conflicts = findConflicts(&result.skills);
         self.skills = result.skills;
+        self.latestVersions = vec![OnceCell::new(); self.skills.len()];
         self.assignMarks();
         self.assignUses();
         self.startUsage();
@@ -133,26 +141,24 @@ impl SkillDeckApp {
 
     pub fn draw(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
-        self.handleWindow(&ctx);
         self.handleShortcuts(&ctx);
         self.pollUsage();
         self.handleDrops(&ctx);
 
-        let palette = theme::palette(self.config.theme);
-        let frame = Frame::new().fill(palette.background).inner_margin(Margin {
-            left: 24,
-            right: 12,
-            top: 18,
-            bottom: 12,
-        });
-        CentralPanel::default()
-            .frame(frame)
-            .show(ui, |ui| if self.editor.is_some() { self.drawEditor(ui) } else { self.drawGallery(ui) });
+        self.drawStatus(ui);
+        if self.editor.is_some() {
+            let palette = theme::palette(self.config.theme);
+            let frame = Frame::new().fill(palette.background).inner_margin(Margin::same(10));
+            CentralPanel::default().frame(frame).show(ui, |ui| self.drawEditor(ui));
+        } else {
+            self.drawGallery(ui);
+        }
         self.drawDialog(&ctx);
-        self.drawToast(&ctx);
     }
 
-    fn handleWindow(&mut self, ctx: &egui::Context) {
+    /// Va aparte del dibujo: con la ventana minimizada no se dibuja nada, pero
+    /// también se puede cerrar desde la barra de tareas.
+    pub fn handleWindow(&mut self, ctx: &egui::Context) {
         let (focused, closing) =
             ctx.input(|input| (input.viewport().focused.unwrap_or(true), input.viewport().close_requested()));
         // Al volver a la ventana puede haber cambios hechos desde fuera.
@@ -163,6 +169,9 @@ impl SkillDeckApp {
         let dirty = self.editor.as_ref().is_some_and(Editor::isDirty);
         if closing && dirty && !self.allowClose {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            // Que se vea la pregunta.
+            ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(ViewportCommand::Focus);
             self.openDialog(Dialog::Unsaved { leave: Leave::Quit });
         }
     }
@@ -198,14 +207,11 @@ fn viewContext<'a>(config: &Config, home: Option<&'a PathBuf>) -> ViewContext<'a
     }
 }
 
-fn loadLogo(ctx: &egui::Context) -> egui::TextureHandle {
-    let image = image::load_from_memory(LOGO).expect("el logo incluido es un PNG válido").to_rgba8();
-    let size = [image.width() as usize, image.height() as usize];
-    let pixels = egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw());
-    ctx.load_texture("logo", pixels, egui::TextureOptions::LINEAR)
-}
-
 impl eframe::App for SkillDeckApp {
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.handleWindow(ctx);
+    }
+
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         self.draw(ui);
     }

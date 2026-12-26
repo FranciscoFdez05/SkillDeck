@@ -16,11 +16,25 @@ use crate::core::skill::names::validateName;
 mod names;
 mod risks;
 
+pub(crate) use risks::find as findRisks;
 pub use risks::{Risk, RiskKind};
 
 pub const MAX_FILES: usize = 1000;
 pub const MAX_BYTES: u64 = 50 * 1024 * 1024;
-const MAIN_FILE: &str = "SKILL.md";
+pub(crate) const MAIN_FILE: &str = "SKILL.md";
+
+/// Lo más que se acepta leer de un `.zip`.
+pub(crate) struct Limits {
+    pub files: usize,
+    pub bytes: u64,
+    pub depth: usize,
+    pub pathChars: usize,
+}
+
+const SKILL_LIMITS: Limits = Limits { files: MAX_FILES, bytes: MAX_BYTES, depth: 12, pathChars: 180 };
+/// La copia de todas las skills reúne muchas y añade carpetas a sus rutas.
+pub(crate) const BACKUP_LIMITS: Limits =
+    Limits { files: 20_000, bytes: 500 * 1024 * 1024, depth: 40, pathChars: 400 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PackageProblem {
@@ -28,8 +42,10 @@ pub enum PackageProblem {
     Unsupported,
     NotText,
     NotZip,
-    TooBig,
-    TooManyFiles,
+    /// Con el máximo de bytes.
+    TooBig(u64),
+    /// Con el máximo de archivos.
+    TooManyFiles(usize),
     Encrypted,
     /// Rutas que saldrían de la carpeta o que Windows no admite.
     UnsafePath(String),
@@ -37,6 +53,8 @@ pub enum PackageProblem {
     LinkInside(String),
     NoSkill,
     SeveralSkills,
+    /// No es una copia de todas las skills.
+    NotBackup,
 }
 
 impl From<PackageProblem> for CoreError {
@@ -81,7 +99,7 @@ pub fn read(path: &Path) -> CoreResult<Package> {
     }
     let size = std::fs::metadata(path).map_err(|e| CoreError::io(path, e))?.len();
     if size > MAX_BYTES {
-        return Err(PackageProblem::TooBig.into());
+        return Err(PackageProblem::TooBig(MAX_BYTES).into());
     }
     let bytes = std::fs::read(path).map_err(|e| CoreError::io(path, e))?;
     let stem = path.file_stem().unwrap_or_default().to_string_lossy();
@@ -105,7 +123,7 @@ fn single(contents: Vec<u8>, title: &str) -> Result<Package, PackageProblem> {
 fn describe(name: String, files: Vec<PackageFile>, ignored: Vec<String>) -> Package {
     let main = files[0].text().unwrap_or_default();
     Package {
-        risks: risks::find(&files),
+        risks: findRisks(&files),
         description: draft::proposeDescription(main),
         invalidHeader: frontmatter::readMetadata(main).invalid,
         name,
@@ -115,7 +133,7 @@ fn describe(name: String, files: Vec<PackageFile>, ignored: Vec<String>) -> Pack
 }
 
 fn parse(bytes: &[u8], zipName: &str) -> Result<Package, PackageProblem> {
-    let entries = unpack(bytes)?;
+    let entries = unpack(bytes, &SKILL_LIMITS)?;
     let root = findRoot(&entries)?;
     let mut files = Vec::new();
     let mut ignored = Vec::new();
@@ -138,14 +156,14 @@ fn parse(bytes: &[u8], zipName: &str) -> Result<Package, PackageProblem> {
 }
 
 /// Lee todos los archivos. Basta una entrada peligrosa para rechazar el `.zip`.
-fn unpack(bytes: &[u8]) -> Result<Vec<PackageFile>, PackageProblem> {
+pub(crate) fn unpack(bytes: &[u8], limits: &Limits) -> Result<Vec<PackageFile>, PackageProblem> {
     let mut archive = ZipArchive::new(Cursor::new(bytes)).map_err(|_| PackageProblem::NotZip)?;
-    if archive.len() > MAX_FILES {
-        return Err(PackageProblem::TooManyFiles);
+    if archive.len() > limits.files {
+        return Err(PackageProblem::TooManyFiles(limits.files));
     }
     let mut files = Vec::new();
     let mut known = names::KnownPaths::default();
-    let mut remaining = MAX_BYTES;
+    let mut remaining = limits.bytes;
     for index in 0..archive.len() {
         let raw = archive.by_index_raw(index).map_err(|_| PackageProblem::NotZip)?;
         if raw.encrypted() {
@@ -161,7 +179,8 @@ fn unpack(bytes: &[u8]) -> Result<Vec<PackageFile>, PackageProblem> {
         }
         drop(raw);
         let isFolder = original.ends_with(['/', '\\']);
-        let path = names::cleanPath(&original).ok_or_else(|| PackageProblem::UnsafePath(original.clone()))?;
+        let path = names::cleanPath(&original, limits)
+            .ok_or_else(|| PackageProblem::UnsafePath(original.clone()))?;
         if !known.add(&path, isFolder) {
             return Err(PackageProblem::Repeated(original));
         }
@@ -172,7 +191,8 @@ fn unpack(bytes: &[u8]) -> Result<Vec<PackageFile>, PackageProblem> {
         let mut contents = Vec::new();
         let file = archive.by_index(index).map_err(|_| PackageProblem::NotZip)?;
         file.take(remaining + 1).read_to_end(&mut contents).map_err(|_| PackageProblem::NotZip)?;
-        remaining = remaining.checked_sub(contents.len() as u64).ok_or(PackageProblem::TooBig)?;
+        remaining =
+            remaining.checked_sub(contents.len() as u64).ok_or(PackageProblem::TooBig(limits.bytes))?;
         files.push(PackageFile { path, contents });
     }
     Ok(files)
@@ -300,10 +320,10 @@ mod tests {
         }
         let bytes = writer.finish().unwrap().into_inner();
         assert!(bytes.len() < 1024 * 1024);
-        assert_eq!(parse(&bytes, "a"), Err(PackageProblem::TooBig));
+        assert_eq!(parse(&bytes, "a"), Err(PackageProblem::TooBig(MAX_BYTES)));
         let names: Vec<String> = (0..=MAX_FILES).map(|index| format!("{index}")).collect();
         let many: Vec<(&str, &str)> = names.iter().map(|name| (name.as_str(), "")).collect();
-        assert_eq!(parse(&zip(&many), "a"), Err(PackageProblem::TooManyFiles));
+        assert_eq!(parse(&zip(&many), "a"), Err(PackageProblem::TooManyFiles(MAX_FILES)));
     }
 
     #[test]

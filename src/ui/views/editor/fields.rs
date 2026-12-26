@@ -5,6 +5,7 @@ use eframe::egui::{ComboBox, FontId, RichText, Role, TextEdit, Ui, WidgetInfo};
 use crate::core::skill::Kind;
 use crate::core::skill::frontmatter::{self, FieldValue, Style};
 use crate::core::skill::review::{EFFORTS, KNOWN_FIELDS, SHELLS, isTrue};
+use crate::ui::components::controls::chevron;
 use crate::ui::context::ViewContext;
 use crate::ui::i18n::{Texts, fieldHelp};
 
@@ -105,7 +106,7 @@ impl FieldsForm {
                 continue;
             }
             let field = &mut self.fields[index];
-            let label = ui.label(RichText::new(*key).font(FontId::monospace(14.0)));
+            let label = ui.label(RichText::new(*key).font(FontId::monospace(13.0)));
             ui.label(RichText::new(fieldHelp(language, key)).small().color(palette.textMuted));
             if field.isComplex {
                 ui.label(RichText::new(texts.complexField).small().color(palette.textMuted));
@@ -151,12 +152,12 @@ impl FieldsForm {
             if self.rejected == Some(key) {
                 ui.label(RichText::new(texts.fieldRejected).color(palette.danger));
             }
-            ui.add_space(6.0);
+            ui.add_space(4.0);
         }
         if !self.others.is_empty() {
             debug_assert!(KNOWN_FIELDS.len() > INPUTS.len());
             ui.label(RichText::new(texts.otherFields).color(palette.textMuted));
-            ui.label(RichText::new(self.others.join(", ")).font(FontId::monospace(14.0)));
+            ui.label(RichText::new(self.others.join(", ")).font(FontId::monospace(13.0)));
         }
     }
 }
@@ -183,6 +184,7 @@ fn choiceInput(ui: &mut Ui, texts: &Texts, key: &str, value: &mut String, option
     };
     let before = value.clone();
     let response = ComboBox::from_id_salt(key)
+        .icon(chevron)
         .width(180.0)
         .selected_text(&current)
         .show_ui(ui, |ui| {

@@ -16,6 +16,16 @@ pub struct BackupInfo {
     pub source: PathBuf,
     pub reason: String,
     pub createdAt: String,
+    /// Solo en las versiones que guarda el usuario; las copias automáticas no lo llevan.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<Label>,
+}
+
+/// Número y nota de una versión guardada a mano.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Label {
+    pub number: u32,
+    pub note: String,
 }
 
 /// FNV-1a: estable entre versiones, para que cada ruta tenga siempre la misma carpeta.
@@ -41,6 +51,17 @@ pub fn folderFor(dataDir: &Path, source: &Path) -> PathBuf {
 
 /// Copia `source` y devuelve la carpeta de la copia.
 pub fn save(dataDir: &Path, source: &Path, reason: &str) -> CoreResult<PathBuf> {
+    write(dataDir, source, reason, None)
+}
+
+/// Guarda `source` como versión numerada, a continuación de la última.
+pub fn saveVersion(dataDir: &Path, source: &Path, note: &str) -> CoreResult<()> {
+    let last = history(dataDir, source).iter().filter_map(Version::number).max().unwrap_or(0);
+    let label = Label { number: last + 1, note: note.trim().to_owned() };
+    write(dataDir, source, "version", Some(label)).map(|_| ())
+}
+
+fn write(dataDir: &Path, source: &Path, reason: &str, label: Option<Label>) -> CoreResult<PathBuf> {
     let now = chrono::Local::now();
     let base = folderFor(dataDir, source);
     let stamp = now.format("%Y%m%d-%H%M%S-%3f").to_string();
@@ -53,8 +74,12 @@ pub fn save(dataDir: &Path, source: &Path, reason: &str) -> CoreResult<PathBuf> 
     fs::create_dir_all(&folder).map_err(|e| CoreError::io(&folder, e))?;
     let content = folder.join("content");
     files::copyTree(source, &content.join(source.file_name().unwrap_or_default()), false)?;
-    let info =
-        BackupInfo { source: source.to_path_buf(), reason: reason.to_owned(), createdAt: now.to_rfc3339() };
+    let info = BackupInfo {
+        source: source.to_path_buf(),
+        reason: reason.to_owned(),
+        createdAt: now.to_rfc3339(),
+        label,
+    };
     let json = serde_json::to_vec_pretty(&info).map_err(|e| CoreError::io(&folder, e))?;
     files::writeAtomic(&folder.join(INFO_FILE), &json)?;
     Ok(folder)
@@ -66,6 +91,12 @@ pub struct Version {
     pub info: BackupInfo,
     /// Copia de la carpeta de la skill, o del archivo del comando.
     pub content: PathBuf,
+}
+
+impl Version {
+    pub fn number(&self) -> Option<u32> {
+        self.info.label.as_ref().map(|label| label.number)
+    }
 }
 
 /// De dónde venía una skill antes de cambiar de nombre o de lugar.

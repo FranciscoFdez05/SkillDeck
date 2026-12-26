@@ -1,9 +1,10 @@
-//! Búsqueda, filtros y orden de la galería.
+//! Búsqueda, filtros y orden de la lista.
 
 use std::collections::BTreeSet;
 
+use crate::core::claude::usage::Cost;
 use crate::core::skill::precedence::Conflict;
-use crate::core::skill::{Kind, Origin, Skill};
+use crate::core::skill::{Group, Kind, Origin, Skill};
 use crate::core::storage::config::SortOrder;
 use crate::core::storage::marks::Mark;
 
@@ -27,6 +28,9 @@ pub enum StateFilter {
 
 pub struct Filters {
     pub search: String,
+    /// `None` muestra todas.
+    pub group: Option<Group>,
+    pub onlyFavorites: bool,
     pub origin: OriginFilter,
     pub state: StateFilter,
     /// Una skill debe tenerlas todas.
@@ -37,6 +41,8 @@ impl Default for Filters {
     fn default() -> Self {
         Self {
             search: String::new(),
+            group: None,
+            onlyFavorites: false,
             origin: OriginFilter::All,
             state: StateFilter::Any,
             tags: BTreeSet::new(),
@@ -51,6 +57,7 @@ impl Filters {
         skills: &[Skill],
         conflicts: &[Vec<Conflict>],
         uses: &[Vec<usize>],
+        costs: &[Option<Cost>],
         marks: &[Mark],
         order: SortOrder,
     ) -> Vec<usize> {
@@ -58,6 +65,11 @@ impl Filters {
         let mut visible: Vec<usize> = (0..skills.len())
             .filter(|&index| {
                 let skill = &skills[index];
+                if self.group.is_some_and(|group| group != skill.group())
+                    || (self.onlyFavorites && !marks[index].favorite)
+                {
+                    return false;
+                }
                 let originOk = match self.origin {
                     OriginFilter::All => true,
                     OriginFilter::Personal => skill.origin == Origin::Personal,
@@ -96,6 +108,10 @@ impl Filters {
             SortOrder::MostUsed => visible.sort_by_cached_key(|&index| {
                 let own = &uses[index];
                 (std::cmp::Reverse(own.len()), own.first().copied(), simplify(&skills[index].name))
+            }),
+            SortOrder::MostTokens => visible.sort_by_cached_key(|&index| {
+                let total = costs[index].map(|cost| cost.tokens.total());
+                (std::cmp::Reverse(total), simplify(&skills[index].name))
             }),
             SortOrder::Newest => visible.sort_by_key(|&index| std::cmp::Reverse(skills[index].modified)),
         }

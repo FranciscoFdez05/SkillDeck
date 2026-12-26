@@ -100,11 +100,11 @@ impl SkillDeckApp {
                 self.saveConfig();
                 self.refresh();
             }
-            DialogAction::OpenBackups => {
-                let folder = self.workspace.dataDir.join("backups");
-                let _ = std::fs::create_dir_all(&folder);
-                self.openFolder(&folder);
-            }
+            DialogAction::OpenBackups => self.openBackups(),
+            DialogAction::ChooseProjectFolder(name) => self.chooseProjectFolder(&name),
+            DialogAction::DisableSelected => self.disableSelected(),
+            DialogAction::ShowSkill(file) => self.showSkill(file),
+            DialogAction::RestoreBackup => self.restoreBackup(ctx),
         }
     }
 

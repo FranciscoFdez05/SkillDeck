@@ -26,6 +26,7 @@ pub enum SortOrder {
     Name,
     Newest,
     MostUsed,
+    MostTokens,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -43,7 +44,7 @@ impl Default for Config {
         let spanish = sys_locale::get_locale().is_none_or(|locale| locale.starts_with("es"));
         Self {
             language: if spanish { Language::Spanish } else { Language::English },
-            theme: ThemeChoice::Dark,
+            theme: ThemeChoice::Light,
             sortOrder: SortOrder::Name,
             projects: Vec::new(),
             marks: Marks::default(),

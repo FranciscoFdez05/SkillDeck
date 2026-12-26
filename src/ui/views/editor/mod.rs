@@ -9,12 +9,12 @@ use crate::core::skill::Skill;
 use crate::core::skill::frontmatter;
 use crate::core::skill::review::{Issue, review};
 use crate::core::storage::backup::Version;
-use crate::core::storage::files::{self, displayPath};
-use crate::ui::components::controls::{ButtonStyle, button, chip};
+use crate::core::storage::files;
+use crate::ui::components::controls::{ButtonStyle, button, tab as tabButton};
 use crate::ui::components::markdown;
 use crate::ui::context::ViewContext;
 use crate::ui::i18n::Texts;
-use crate::ui::theme::{bold, regular};
+use crate::ui::theme::bold;
 
 mod compare;
 mod fields;
@@ -32,11 +32,12 @@ pub enum Tab {
     Fields,
     Preview,
     Review,
+    Versions,
     History,
 }
 
 const LEFT_TABS: [Tab; 2] = [Tab::Text, Tab::Fields];
-const RIGHT_TABS: [Tab; 3] = [Tab::Preview, Tab::Review, Tab::History];
+const RIGHT_TABS: [Tab; 4] = [Tab::Preview, Tab::Review, Tab::Versions, Tab::History];
 
 pub struct Editor {
     pub skill: Skill,
@@ -47,6 +48,8 @@ pub struct Editor {
     pub text: String,
     /// Se vacía para volver a leerlo del disco.
     pub history: Option<Vec<Version>>,
+    /// Nota de la versión que se va a guardar.
+    pub versionNote: String,
     pub comparison: Option<Comparison>,
     /// Petición a Claude en marcha; mientras dura no se puede escribir.
     pub job: Option<Job>,
@@ -66,6 +69,7 @@ pub enum EditorAction {
     Save,
     OpenFolder,
     LoadHistory,
+    SaveVersion,
     CompareVersion(usize),
     AskRestore,
     AskAssistant,
@@ -88,6 +92,7 @@ impl Editor {
             baseline,
             loaded,
             history: None,
+            versionNote: String::new(),
             comparison: None,
             job: None,
             left: Tab::Text,
@@ -157,14 +162,14 @@ impl Editor {
                 action = left.or(right).or(action);
             });
         } else {
-            let tabs = [Tab::Text, Tab::Fields, Tab::Preview, Tab::Review, Tab::History];
+            let tabs = [Tab::Text, Tab::Fields, Tab::Preview, Tab::Review, Tab::Versions, Tab::History];
             action = self.panel(ui, context, &tabs, self.single).or(action);
         }
         action
     }
 
     fn header(&mut self, ui: &mut Ui, context: &ViewContext<'_>) -> Option<EditorAction> {
-        let ViewContext { palette, texts, home, .. } = *context;
+        let ViewContext { palette, texts, .. } = *context;
         let readOnly = self.skill.isReadOnly();
         // Durante una comparación solo queda volver al editor.
         let editing = self.comparison.is_none();
@@ -203,12 +208,10 @@ impl Editor {
                 };
                 ui.label(RichText::new(status).color(palette.textMuted));
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    ui.add(egui::Label::new(RichText::new(&self.skill.name).font(bold(22.0))).truncate());
+                    ui.add(egui::Label::new(RichText::new(&self.skill.name).font(bold(15.0))).truncate());
                 });
             });
         });
-        let path = displayPath(&self.skill.file, home);
-        ui.label(RichText::new(path).font(regular(13.5)).color(palette.textMuted));
         action
     }
 
@@ -226,7 +229,7 @@ impl Editor {
                 if tab == Tab::Review && !self.issues().is_empty() {
                     label = format!("{label} ({})", self.issues.len());
                 }
-                if chip(ui, context.palette, &label, tab == current).clicked() {
+                if tabButton(ui, context.palette, &label, tab == current).clicked() {
                     self.showTab(tab);
                 }
             }
@@ -243,13 +246,29 @@ impl Editor {
             }
             Tab::Preview => {
                 ui.set_max_width(ui.available_width() - 14.0);
-                markdown::show(ui, context.palette, frontmatter::bodyOf(&self.text));
+                let field =
+                    egui::Frame::new().fill(context.palette.field).corner_radius(4).inner_margin(10.0);
+                field.stroke(egui::Stroke::new(1.0, context.palette.outline)).show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    markdown::show(ui, context.palette, frontmatter::bodyOf(&self.text));
+                });
             }
             Tab::Review => {
                 self.issues();
                 if let Some(line) = panels::showReview(ui, context, &self.issues) {
                     self.targetLine = Some(line);
                     self.showTab(Tab::Text);
+                }
+            }
+            Tab::Versions => {
+                ui.set_max_width(ui.available_width() - 14.0);
+                let (readOnly, dirty) = (self.skill.isReadOnly(), self.isDirty());
+                match &self.history {
+                    Some(versions) => {
+                        let note = (!readOnly).then_some(&mut self.versionNote);
+                        action = panels::showVersions(ui, context, versions, note, dirty);
+                    }
+                    None => action = Some(EditorAction::LoadHistory),
                 }
             }
             Tab::History => match &self.history {
@@ -268,8 +287,8 @@ impl Editor {
             if readOnly { TextEdit::multiline(&mut readable) } else { TextEdit::multiline(&mut self.text) };
         let output = edit
             .id_salt("skillText")
-            .font(FontId::monospace(14.5))
-            .margin(egui::Margin::same(16))
+            .font(FontId::monospace(13.0))
+            .margin(egui::Margin::same(8))
             .lock_focus(true)
             .desired_width(f32::INFINITY)
             .min_size(egui::vec2(0.0, height))
@@ -298,6 +317,7 @@ fn tabLabel(texts: &Texts, tab: Tab) -> &'static str {
         Tab::Fields => texts.tabFields,
         Tab::Preview => texts.tabPreview,
         Tab::Review => texts.tabReview,
+        Tab::Versions => texts.versions,
         Tab::History => texts.tabHistory,
     }
 }

@@ -40,7 +40,7 @@ impl SkillDeckApp {
         self.finishAdding(result, replace, self.texts().imported);
     }
 
-    /// Enseña la tarjeta nueva o, si ya hay otra igual, deja la pregunta puesta.
+    /// Enseña la skill nueva o, si ya hay otra igual, deja la pregunta puesta.
     fn finishAdding(&mut self, result: CoreResult<PathBuf>, replace: bool, success: &str) -> Option<PathBuf> {
         if !replace && matches!(result, Err(CoreError::AlreadyExists(_))) {
             self.dialogError = None;

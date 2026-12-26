@@ -1,10 +1,6 @@
 use std::sync::Arc;
 
-use eframe::egui::epaint::text::{FontTweak, VariationCoords};
 use eframe::egui::{self, FontData, FontDefinitions, FontFamily, FontId};
-
-/// Schibsted Grotesk, con licencia OFL (`assets/fonts/OFL.txt`).
-const GROTESK: &[u8] = include_bytes!("../../../assets/fonts/SchibstedGrotesk.ttf");
 
 pub fn bold(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("bold".into()))
@@ -14,12 +10,12 @@ pub fn regular(size: f32) -> FontId {
     FontId::proportional(size)
 }
 
-fn grotesk(weight: f32) -> Arc<FontData> {
-    let tweak = FontTweak { coords: VariationCoords::new([(b"wght", weight)]), ..FontTweak::default() };
-    Arc::new(FontData::from_static(GROTESK).tweak(tweak))
+/// Símbolos de Windows; los usa `components::icons`.
+pub fn iconFont(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("icons".into()))
 }
 
-/// Usa Schibsted Grotesk y deja las fuentes de Windows para los signos que no tenga.
+/// Usa las fuentes de Windows; si faltan, quedan las que trae egui.
 pub fn installFonts(ctx: &egui::Context) {
     let mut fonts = FontDefinitions::default();
     let folder = std::env::var_os("WINDIR").map(|root| std::path::PathBuf::from(root).join("Fonts"));
@@ -34,21 +30,25 @@ pub fn installFonts(ctx: &egui::Context) {
     let semibold = load("segoeSemibold", "seguisb.ttf");
     let mono = load("consolas", "consola.ttf");
 
+    // Windows 11 trae la primera; Windows 10, solo la segunda.
+    let icons = load("fluentIcons", "SegoeIcons.ttf").or_else(|| load("mdl2Icons", "segmdl2.ttf"));
+
     let proportional = fonts.families.entry(FontFamily::Proportional).or_default();
     if let Some(name) = text {
         proportional.insert(0, name);
     }
     let mut boldFamily = proportional.clone();
+    let mut iconFamily = proportional.clone();
     if let Some(name) = semibold {
         boldFamily.insert(0, name);
     }
     if let Some(name) = mono {
         fonts.families.entry(FontFamily::Monospace).or_default().insert(0, name);
     }
-    fonts.font_data.insert("grotesk".to_owned(), grotesk(400.0));
-    fonts.font_data.insert("groteskBold".to_owned(), grotesk(700.0));
-    fonts.families.entry(FontFamily::Proportional).or_default().insert(0, "grotesk".to_owned());
-    boldFamily.insert(0, "groteskBold".to_owned());
+    if let Some(name) = icons {
+        iconFamily.insert(0, name);
+    }
+    fonts.families.insert(FontFamily::Name("icons".into()), iconFamily);
     fonts.families.insert(FontFamily::Name("bold".into()), boldFamily);
     ctx.set_fonts(fonts);
 }

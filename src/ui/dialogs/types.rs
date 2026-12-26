@@ -1,14 +1,15 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::time::SystemTime;
 
 use crate::core::claude::usage::Use;
+use crate::core::cleanup::{Candidate, History};
 use crate::core::package::Package;
 use crate::core::skill::Skill;
 use crate::core::skill::precedence::Conflict;
 use crate::core::skill::templates::Template;
 use crate::core::storage::config::{Language, ThemeChoice};
-use crate::core::workspace::Level;
+use crate::core::workspace::{BackupItem, FullBackup, ItemState, Level};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum NameChange {
@@ -71,6 +72,34 @@ pub struct ImportForm {
     pub shown: Option<usize>,
 }
 
+/// Copia de todas las skills, a falta de confirmar.
+pub struct RestoreForm {
+    pub backup: FullBackup,
+    /// Carpeta en este equipo de cada proyecto que se ha encontrado o elegido.
+    pub folders: BTreeMap<String, PathBuf>,
+    /// Estado de cada skill; `None` si falta la carpeta de su proyecto.
+    pub states: Vec<Option<ItemState>>,
+    pub selected: Vec<bool>,
+    /// Recuperar también los ajustes de SkillDeck.
+    pub settings: bool,
+}
+
+impl RestoreForm {
+    pub fn levelOf(&self, item: &BackupItem) -> Option<Level> {
+        match &item.project {
+            None => Some(Level::Personal),
+            Some(name) => self.folders.get(name).cloned().map(Level::Project),
+        }
+    }
+}
+
+/// Skills propuestas para desactivar.
+pub struct CleanupForm {
+    pub candidates: Vec<Candidate>,
+    pub history: History,
+    pub selected: Vec<bool>,
+}
+
 pub enum UsageDetail {
     Loading,
     Unknown,
@@ -88,10 +117,14 @@ pub enum Dialog {
     Assistant { wishes: String },
     Restore,
     Import(ImportForm),
+    RestoreBackup(RestoreForm),
+    Cleanup(CleanupForm),
     Export { skill: Skill, files: Vec<(PathBuf, u64)> },
     Tags(TagsForm),
     Usage { skill: Skill, detail: UsageDetail },
     Settings,
+    About,
+    Licenses,
 }
 
 pub enum DialogAction {
@@ -138,4 +171,9 @@ pub enum DialogAction {
     AddProject,
     RemoveProject(PathBuf),
     OpenBackups,
+    ChooseProjectFolder(String),
+    DisableSelected,
+    /// Por su archivo.
+    ShowSkill(PathBuf),
+    RestoreBackup,
 }

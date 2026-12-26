@@ -9,7 +9,7 @@ use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use crate::ui::theme::{Palette, bold, regular};
 
 const INDENT: f32 = 20.0;
-const TEXT_SIZE: f32 = 15.0;
+const TEXT_SIZE: f32 = 13.5;
 
 struct Renderer<'a> {
     palette: &'a Palette,
@@ -175,7 +175,7 @@ impl Renderer<'_> {
         let format = TextFormat {
             font_id: fontId,
             color,
-            background: if isCode { self.palette.field } else { Color32::TRANSPARENT },
+            background: if isCode { self.palette.background } else { Color32::TRANSPARENT },
             italics: self.emphasis > 0,
             underline: line(self.link),
             strikethrough: line(self.strike),
@@ -211,7 +211,7 @@ impl Renderer<'_> {
 
     fn codeBlock(&self, ui: &mut Ui, code: &str) {
         Frame::new().inner_margin(self.margin()).show(ui, |ui| {
-            Frame::new().fill(self.palette.field).corner_radius(8).inner_margin(12).show(ui, |ui| {
+            Frame::new().fill(self.palette.background).corner_radius(3).inner_margin(12).show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
                 let job = LayoutJob::simple(
                     code.to_owned(),

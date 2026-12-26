@@ -25,7 +25,7 @@ impl Level {
         }
     }
 
-    pub(super) fn project(&self) -> Option<&Path> {
+    pub fn project(&self) -> Option<&Path> {
         match self {
             Self::Personal => None,
             Self::Project(root) => Some(root),

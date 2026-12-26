@@ -12,10 +12,13 @@ use crate::core::storage::backup;
 use crate::core::storage::files;
 use crate::core::storage::line_endings::restoreLineEndings;
 
+mod full_backup;
+mod full_restore;
 mod history;
 mod level;
 mod share;
 
+pub use full_restore::{BackupItem, FullBackup, ItemState, readBackup, samePath};
 pub use history::versionText;
 pub use level::Level;
 
@@ -88,13 +91,20 @@ impl Workspace {
     ) -> CoreResult<PathBuf> {
         validateName(name)?;
         let folder = self.pathFor(level, Kind::Skill, name)?;
-        let exists = fs::symlink_metadata(&folder).is_ok();
+        self.placeAt(&folder, contents, replace)?;
+        Ok(folder.join("SKILL.md"))
+    }
+
+    /// Escribe una carpeta, o un archivo suelto si su única ruta está vacía.
+    fn placeAt(&self, destination: &Path, contents: &[(&str, &[u8])], replace: bool) -> CoreResult<()> {
+        let exists = fs::symlink_metadata(destination).is_ok();
         if exists && !replace {
-            return Err(CoreError::AlreadyExists(folder));
+            return Err(CoreError::AlreadyExists(destination.to_path_buf()));
         }
-        if files::isLink(&folder) {
-            return Err(CoreError::Linked(folder));
+        if files::isLink(destination) {
+            return Err(CoreError::Linked(destination.to_path_buf()));
         }
+        let name = destination.file_name().unwrap_or_default();
         // Se prepara aparte: si algo falla, no queda una skill a medias.
         fs::create_dir_all(&self.dataDir).map_err(|e| CoreError::io(&self.dataDir, e))?;
         let staging = tempfile::Builder::new()
@@ -103,22 +113,25 @@ impl Workspace {
             .map_err(|e| CoreError::io(&self.dataDir, e))?;
         let prepared = staging.path().join(name);
         for (relative, bytes) in contents {
+            if relative.is_empty() {
+                files::writeAtomic(&prepared, bytes)?;
+                continue;
+            }
             let path = prepared.join(relative);
             files::ensureInside(&prepared, &path)?;
             files::writeAtomic(&path, bytes)?;
         }
         if !exists {
-            files::copyTree(&prepared, &folder, true)?;
-            return Ok(folder.join("SKILL.md"));
+            return files::copyTree(&prepared, destination, true);
         }
-        let saved = backup::save(&self.dataDir, &folder, "replace")?;
-        (self.trash)(&folder).map_err(CoreError::Trash)?;
-        if let Err(error) = files::copyTree(&prepared, &folder, true) {
+        let saved = backup::save(&self.dataDir, destination, "replace")?;
+        (self.trash)(destination).map_err(CoreError::Trash)?;
+        if let Err(error) = files::copyTree(&prepared, destination, true) {
             // Se deja como estaba; si tampoco se puede, queda en la papelera.
-            let _ = files::copyTree(&saved.join("content").join(name), &folder, false);
+            let _ = files::copyTree(&saved.join("content").join(name), destination, false);
             return Err(error);
         }
-        Ok(folder.join("SKILL.md"))
+        Ok(())
     }
 
     /// Guarda el texto del editor. `loaded` es el contenido que se abrió: si el
@@ -227,7 +240,9 @@ impl Workspace {
             files::copyTree(source, &destination, true)?;
             (self.trash)(source).map_err(|e| CoreError::Partial(Box::new(CoreError::Trash(e))))?;
         }
-        self.carryDisabled(skill, level, &skill.key, all).map_err(|error| CoreError::Partial(Box::new(error)))
+        backup::continueHistory(&self.dataDir, source, &destination)
+            .and_then(|()| self.carryDisabled(skill, level, &skill.key, all))
+            .map_err(|error| CoreError::Partial(Box::new(error)))
     }
 
     pub fn setEnabled(&self, skill: &Skill, enabled: bool) -> CoreResult<()> {

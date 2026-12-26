@@ -14,6 +14,20 @@ impl Workspace {
         backup::history(&self.dataDir, skill.target())
     }
 
+    /// Guarda el estado actual del disco como versión numerada.
+    pub fn saveVersion(&self, skill: &Skill, note: &str) -> CoreResult<()> {
+        writableLevel(skill)?;
+        backup::saveVersion(&self.dataDir, skill.target(), note)
+    }
+
+    /// Última versión que guardó el usuario.
+    pub fn latestVersion(&self, skill: &Skill) -> Option<Version> {
+        self.history(skill)
+            .into_iter()
+            .filter(|version| version.number().is_some())
+            .max_by_key(Version::number)
+    }
+
     /// Archivos de la versión que hoy faltan o son distintos, relativos a la
     /// carpeta de la skill.
     pub fn changedFiles(&self, skill: &Skill, version: &Version) -> CoreResult<Vec<PathBuf>> {

@@ -1,36 +1,64 @@
-//! Barra superior, filtros y cuadrícula de tarjetas.
+//! Ventana principal: menús, barra de herramientas, lista y propiedades.
 
-use std::collections::BTreeSet;
+use std::cell::OnceCell;
 use std::path::PathBuf;
 
-use eframe::egui::{
-    self, Align, Key, Layout, Modifiers, Rect, RichText, ScrollArea, Sense, TextEdit, Ui, vec2,
-};
+use eframe::egui::{CentralPanel, CornerRadius, Frame, Key, Margin, Modifiers, Panel, Stroke, Ui};
 
-use crate::core::claude::usage::UsageData;
+use crate::core::claude::usage::{Cost, UsageData};
 use crate::core::skill::Skill;
 use crate::core::skill::precedence::Conflict;
+use crate::core::storage::backup::Version;
 use crate::core::storage::config::SortOrder;
 use crate::core::storage::marks::Mark;
-use crate::ui::components::card::{self, CardAction, CardData};
-use crate::ui::components::controls::{BUTTON_HEIGHT, ButtonStyle, button, chip, dropdown};
+use crate::core::workspace::Workspace;
 use crate::ui::context::ViewContext;
-use crate::ui::i18n::{Texts, countText, usageLabel};
-use crate::ui::theme::bold;
 
+mod details;
 mod filters;
+mod menus;
+mod table;
+mod toolbar;
 
 pub use filters::Filters;
-use filters::{OriginFilter, StateFilter};
 
-const GAP: f32 = 24.0;
+/// Con menos ancho, las propiedades van debajo de la lista.
+const SIDE_BY_SIDE_FROM: f32 = 820.0;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SkillAction {
+    Select,
+    Edit,
+    ShowVersions,
+    OpenFolder,
+    CopyCommand,
+    Duplicate,
+    Rename,
+    Copy,
+    Move,
+    Toggle,
+    Export,
+    ShowUsage,
+    Favorite,
+    Tags,
+    Delete,
+    ShowConflicts,
+}
 
 pub enum GalleryAction {
     AddSkill,
     Import,
+    Refresh,
+    Cleanup,
+    OpenBackups,
+    BackupAll,
+    RestoreBackup,
     Settings,
+    Licenses,
+    About,
+    Quit,
     SortChanged,
-    Card(usize, CardAction),
+    Skill(usize, SkillAction),
 }
 
 pub struct GalleryView<'a> {
@@ -41,203 +69,95 @@ pub struct GalleryView<'a> {
     /// `None` mientras se leen los registros.
     pub usage: Option<&'a UsageData>,
     pub uses: &'a [Vec<usize>],
+    pub costs: &'a [Option<Cost>],
+    pub workspace: &'a Workspace,
+    /// Última versión guardada de cada skill. Se lee del disco al mostrar su ficha.
+    pub latestVersions: &'a [OnceCell<Option<Version>>],
     pub selected: Option<&'a PathBuf>,
-    /// Lleva la vista hasta la tarjeta elegida.
+    /// Lleva la lista hasta la skill elegida.
     pub reveal: bool,
-    pub logo: &'a egui::TextureHandle,
 }
 
 impl GalleryView<'_> {
     pub fn show(&self, ui: &mut Ui, filters: &mut Filters, order: &mut SortOrder) -> Option<GalleryAction> {
-        let mut action = self.toolbar(ui, filters);
-        ui.add_space(4.0);
-        let visible = {
-            let before = *order;
-            self.filterBar(ui, filters, order);
-            self.tagBar(ui, filters);
-            if *order != before {
-                action = Some(GalleryAction::SortChanged);
-            }
-            filters.apply(self.skills, self.conflicts, self.uses, self.marks, *order)
+        let palette = self.context.palette;
+        let visible = filters.apply(self.skills, self.conflicts, self.uses, self.costs, self.marks, *order);
+        // Siempre hay una elegida, para que las propiedades no queden vacías.
+        let current = visible
+            .iter()
+            .copied()
+            .find(|&index| self.selected == Some(&self.skills[index].file))
+            .or(visible.first().copied());
+
+        let bar = |margin: Margin| Frame::new().fill(palette.bar).inner_margin(margin);
+        let mut action = Panel::top("menus")
+            .frame(bar(Margin::symmetric(10, 1)))
+            .show_separator_line(false)
+            .show(ui, |ui| self.menuBar(ui, current))
+            .inner;
+        let toolAction = Panel::top("tools")
+            .frame(bar(Margin { left: 4, right: 4, top: 2, bottom: 6 }))
+            .show(ui, |ui| self.toolbar(ui, current))
+            .inner;
+        action = toolAction.or(action);
+
+        let area = ui.available_size();
+        let sideBySide = area.x >= SIDE_BY_SIDE_FROM;
+        let (panel, size, limits) = if sideBySide {
+            (Panel::left("list"), area.x * 0.46, 340.0..=(area.x - 360.0))
+        } else {
+            (Panel::top("listAbove"), area.y * 0.45, 100.0..=(area.y - 100.0).max(100.0))
         };
-        ui.add_space(6.0);
-        if visible.is_empty() {
-            self.emptyState(ui, filters);
-            return action;
-        }
-        self.grid(ui, &visible).or(action)
-    }
+        let outer = Frame::new().fill(palette.background);
+        let listMargin = if sideBySide {
+            Margin { left: 12, right: 6, top: 10, bottom: 12 }
+        } else {
+            Margin { left: 12, right: 12, top: 10, bottom: 4 }
+        };
+        let listAction = panel
+            .resizable(true)
+            .default_size(size)
+            .size_range(limits)
+            .show_separator_line(false)
+            .frame(outer.inner_margin(listMargin))
+            .show(ui, |ui| {
+                self.groupBar(ui, filters);
+                self.filterBar(ui, filters);
+                self.tagBar(ui, filters);
+                ui.add_space(2.0);
+                let field = Frame::new()
+                    .fill(palette.field)
+                    .stroke(Stroke::new(1.0, palette.line))
+                    .corner_radius(CornerRadius::same(6))
+                    // Para que las filas no pisen el borde redondeado.
+                    .inner_margin(Margin::same(4));
+                field.show(ui, |ui| self.table(ui, &visible, current, filters, order)).inner
+            })
+            .inner;
+        action = listAction.or(action);
+        let detailsMargin = Margin { left: if sideBySide { 6 } else { 12 }, right: 12, top: 10, bottom: 12 };
+        let detailsAction = CentralPanel::default()
+            .frame(outer.inner_margin(detailsMargin))
+            .show(ui, |ui| current.and_then(|index| self.details(ui, index)))
+            .inner;
+        action = detailsAction.or(action);
 
-    fn toolbar(&self, ui: &mut Ui, filters: &mut Filters) -> Option<GalleryAction> {
-        let ViewContext { palette, texts, .. } = self.context;
-        let mut action = None;
-        ui.horizontal(|ui| {
-            ui.set_min_height(BUTTON_HEIGHT);
-            ui.image((self.logo.id(), vec2(34.0, 34.0)));
-            ui.label(RichText::new("SkillDeck").font(bold(24.0)));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if button(ui, palette, texts.settings, ButtonStyle::Outline).clicked() {
-                    action = Some(GalleryAction::Settings);
-                }
-                if button(ui, palette, texts.addSkill, ButtonStyle::Primary).clicked() {
-                    action = Some(GalleryAction::AddSkill);
-                }
-                if button(ui, palette, texts.import, ButtonStyle::Outline).clicked() {
-                    action = Some(GalleryAction::Import);
-                }
-                let width = (ui.available_width() - 16.0).clamp(80.0, 460.0);
-                let search = ui.add_sized(
-                    vec2(width, BUTTON_HEIGHT),
-                    TextEdit::singleline(&mut filters.search)
-                        .id_salt("search")
-                        .hint_text(RichText::new(texts.search).color(palette.textMuted))
-                        .margin(egui::Margin::symmetric(12, 9)),
-                );
-                if ui.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::F)) {
-                    search.request_focus();
-                }
-            });
-        });
-        action
-    }
-
-    fn filterBar(&self, ui: &mut Ui, filters: &mut Filters, order: &mut SortOrder) {
-        let ViewContext { palette, texts, language, .. } = self.context;
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            for (filter, label) in [
-                (OriginFilter::All, texts.all),
-                (OriginFilter::Personal, texts.personalPlural),
-                (OriginFilter::Projects, texts.projects),
-                (OriginFilter::Commands, texts.commands),
-                (OriginFilter::Plugins, texts.plugins),
-                (OriginFilter::Synced, texts.synced),
-            ] {
-                if chip(ui, palette, label, filters.origin == filter).clicked() {
-                    filters.origin = filter;
-                }
-            }
-            ui.add_space(6.0);
-            let states =
-                [StateFilter::Any, StateFilter::Enabled, StateFilter::Disabled, StateFilter::Repeated];
-            dropdown(ui, texts.state, &mut filters.state, &states, |state| stateLabel(texts, state));
-            let orders = [SortOrder::Name, SortOrder::Newest, SortOrder::MostUsed];
-            dropdown(ui, texts.sort, order, &orders, |order| match order {
-                SortOrder::Name => texts.sortName,
-                SortOrder::Newest => texts.sortNewest,
-                SortOrder::MostUsed => texts.sortMostUsed,
-            });
-            let count = filters.apply(self.skills, self.conflicts, self.uses, self.marks, *order).len();
-            ui.label(RichText::new(countText(language, count)).color(palette.textMuted));
-        });
-    }
-
-    /// Etiquetas en uso, para filtrar. No aparece si no hay ninguna.
-    fn tagBar(&self, ui: &mut Ui, filters: &mut Filters) {
-        let known: BTreeSet<&String> = self.marks.iter().flat_map(|mark| &mark.tags).collect();
-        // Un filtro por una etiqueta que ya no existe ocultaría todo sin explicarlo.
-        filters.tags.retain(|tag| known.contains(tag));
-        if known.is_empty() {
-            return;
-        }
-        let ViewContext { palette, texts, .. } = self.context;
-        ScrollArea::horizontal().id_salt("tags").show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                ui.label(RichText::new(texts.tags).color(palette.textMuted));
-                for tag in known {
-                    let selected = filters.tags.contains(tag);
-                    if chip(ui, palette, tag, selected).clicked() && !filters.tags.remove(tag) {
-                        filters.tags.insert(tag.clone());
-                    }
-                }
-            });
-        });
-    }
-
-    fn usageLabel(&self, index: usize) -> String {
-        match self.usage {
-            None => String::new(),
-            Some(UsageData::Unknown) => self.context.texts.noUsageData.to_owned(),
-            Some(UsageData::Known(usage)) => {
-                let own = &self.uses[index];
-                let last = own.first().map(|&position| usage.uses[position].time());
-                usageLabel(self.context.language, own.len(), last)
-            }
-        }
-    }
-
-    fn emptyState(&self, ui: &mut Ui, filters: &mut Filters) {
-        let ViewContext { palette, texts, .. } = self.context;
-        ui.vertical_centered(|ui| {
-            ui.add_space(ui.available_height() * 0.3);
-            if self.skills.is_empty() {
-                ui.label(RichText::new(texts.noSkills).font(bold(18.0)));
+        // Flechas para recorrer la lista cuando no se está escribiendo.
+        if ui.memory(|memory| memory.focused().is_none() && memory.top_modal_layer().is_none())
+            && let Some(position) = visible.iter().position(|&index| Some(index) == current)
+        {
+            let pressed = |key| ui.input_mut(|input| input.consume_key(Modifiers::NONE, key));
+            let next = if pressed(Key::ArrowDown) {
+                visible.get(position + 1)
+            } else if pressed(Key::ArrowUp) {
+                position.checked_sub(1).and_then(|before| visible.get(before))
             } else {
-                ui.label(RichText::new(texts.noResults).font(bold(18.0)));
-                if button(ui, palette, texts.clearFilters, ButtonStyle::Outline).clicked() {
-                    *filters = Filters::default();
-                }
+                None
+            };
+            if let Some(&index) = next {
+                action = Some(GalleryAction::Skill(index, SkillAction::Select));
             }
-        });
-    }
-
-    fn grid(&self, ui: &mut Ui, visible: &[usize]) -> Option<GalleryAction> {
-        let mut action = None;
-        // Hueco fijo para que la barra de desplazamiento no tape las tarjetas.
-        let width = ui.available_width() - 14.0;
-        let columns = columnsFor(width);
-        let cardWidth = (width - GAP * (columns as f32 - 1.0)) / columns as f32;
-        let height = card::cardHeight(cardWidth);
-        ui.spacing_mut().item_spacing.y = GAP;
-        // Solo se dibujan las filas que se ven.
-        let mut area = ScrollArea::vertical().auto_shrink([false, false]);
-        let position = visible.iter().position(|&index| self.selected == Some(&self.skills[index].file));
-        if let Some(position) = position.filter(|_| self.reveal) {
-            area = area.vertical_scroll_offset((position / columns) as f32 * (height + GAP));
         }
-        area.show_rows(ui, height, visible.len().div_ceil(columns), |ui, rows| {
-            for row in rows {
-                let (rowRect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-                for column in 0..columns {
-                    let Some(&index) = visible.get(row * columns + column) else { break };
-                    let left = rowRect.left() + (cardWidth + GAP) * column as f32;
-                    let rect = Rect::from_min_size(egui::pos2(left, rowRect.top()), vec2(cardWidth, height));
-                    let skill = &self.skills[index];
-                    let selected = self.selected == Some(&skill.file);
-                    let data = CardData {
-                        skill,
-                        conflicts: &self.conflicts[index],
-                        mark: &self.marks[index],
-                        usage: &self.usageLabel(index),
-                        selected,
-                    };
-                    let result = card::show(ui, rect, &data, &self.context);
-                    if let Some(cardAction) = result {
-                        action = Some(GalleryAction::Card(index, cardAction));
-                    }
-                }
-            }
-        });
         action
-    }
-}
-
-/// Tres tarjetas por fila en una ventana normal; menos si es estrecha.
-fn columnsFor(width: f32) -> usize {
-    match width {
-        ..720.0 => 1,
-        ..1100.0 => 2,
-        ..2100.0 => 3,
-        _ => 4,
-    }
-}
-
-fn stateLabel(texts: &Texts, state: StateFilter) -> &'static str {
-    match state {
-        StateFilter::Any => texts.anyState,
-        StateFilter::Enabled => texts.enabledPlural,
-        StateFilter::Disabled => texts.disabledPlural,
-        StateFilter::Repeated => texts.repeatedPlural,
     }
 }

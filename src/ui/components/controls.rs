@@ -1,135 +1,173 @@
+//! Botones, opciones y grupos con el aspecto de los programas de Windows.
+
 use std::sync::Arc;
 
+use eframe::egui::style::WidgetVisuals;
 use eframe::egui::text::{LayoutJob, TextWrapping};
 use eframe::egui::{
-    Button, Color32, ComboBox, CornerRadius, FontId, Galley, Painter, Pos2, Rect, Response, RichText, Role,
-    Sense, Stroke, StrokeKind, TextWrapMode, Ui, WidgetInfo, vec2,
+    Color32, ComboBox, CornerRadius, FontId, Frame, Galley, Margin, Painter, Rect, Response, RichText, Role,
+    Sense, Shape, Stroke, StrokeKind, TextWrapMode, Ui, WidgetInfo, pos2, vec2,
 };
 
-use crate::ui::theme::{Palette, bold, regular};
+use super::icons::{self, Icon};
+use crate::ui::theme::{Palette, TEXT_SIZE, bold, regular};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ButtonStyle {
+    /// La acción principal, con el color de acento.
     Primary,
     Outline,
     Danger,
 }
 
-pub const BUTTON_HEIGHT: f32 = 38.0;
-const SMALL_BUTTON_HEIGHT: f32 = 30.0;
-const CHIP_HEIGHT: f32 = 28.0;
+const BUTTON_HEIGHT: f32 = 28.0;
+const MIN_BUTTON_WIDTH: f32 = 78.0;
 
-fn buttonFont() -> FontId {
-    bold(15.0)
-}
-
-fn smallButtonFont() -> FontId {
-    bold(14.0)
-}
-
-fn buttonWidth(ui: &Ui, label: &str) -> f32 {
-    ui.painter().layout_no_wrap(label.to_owned(), buttonFont(), Color32::WHITE).size().x + 34.0
-}
-
-/// Botón en un punto concreto, con el tamaño de letra y el alto indicados.
-pub fn buttonAt(
-    ui: &mut Ui,
-    palette: &Palette,
-    corner: Pos2,
-    (fontSize, height): (f32, f32),
-    label: &str,
-    style: ButtonStyle,
-) -> Response {
-    let font = bold(fontSize);
-    let textWidth = ui.painter().layout_no_wrap(label.to_owned(), font.clone(), Color32::WHITE).size().x;
-    let rect = Rect::from_min_size(corner, vec2(textWidth + height * 0.8, height));
-    let response = ui.interact(rect, ui.scope_id().with(("button", label)), Sense::click());
-    paintButton(ui, palette, rect, &response, label, style, font);
-    response
-}
-
-/// Botón en el flujo normal de la interfaz.
 pub fn button(ui: &mut Ui, palette: &Palette, label: &str, style: ButtonStyle) -> Response {
-    let size = vec2(buttonWidth(ui, label), BUTTON_HEIGHT);
-    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    paintButton(ui, palette, rect, &response, label, style, buttonFont());
-    response
-}
-
-/// Botón más bajo, para los diálogos.
-pub fn smallButton(ui: &mut Ui, palette: &Palette, label: &str, style: ButtonStyle) -> Response {
-    let width = ui.painter().layout_no_wrap(label.to_owned(), smallButtonFont(), Color32::WHITE).size().x;
-    let (rect, response) = ui.allocate_exact_size(vec2(width + 26.0, SMALL_BUTTON_HEIGHT), Sense::click());
-    paintButton(ui, palette, rect, &response, label, style, smallButtonFont());
-    response
-}
-
-fn paintButton(
-    ui: &Ui,
-    palette: &Palette,
-    rect: Rect,
-    response: &Response,
-    label: &str,
-    style: ButtonStyle,
-    font: FontId,
-) {
+    let primary = style == ButtonStyle::Primary;
+    let textColor = match style {
+        ButtonStyle::Primary => palette.accentText,
+        ButtonStyle::Outline => palette.text,
+        ButtonStyle::Danger => palette.danger,
+    };
+    let galley = ui.painter().layout_no_wrap(label.to_owned(), regular(TEXT_SIZE), textColor);
+    let width = (galley.size().x + 24.0).max(MIN_BUTTON_WIDTH);
+    let (rect, response) = ui.allocate_exact_size(vec2(width, BUTTON_HEIGHT), Sense::click());
     let enabled = ui.is_enabled();
     response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label));
-    let (fill, textColor, stroke) = match style {
-        ButtonStyle::Primary => (palette.primary, palette.primaryText, Stroke::NONE),
-        ButtonStyle::Outline => (Color32::TRANSPARENT, palette.text, Stroke::new(1.0, palette.outline)),
-        ButtonStyle::Danger => (Color32::TRANSPARENT, palette.danger, Stroke::new(1.0, palette.danger)),
+    let active = response.hovered() || response.has_focus() || response.is_pointer_button_down_on();
+    let edge = if primary || active { palette.accent } else { palette.outline };
+    let fill = match (primary, response.hovered()) {
+        (true, false) => palette.accent,
+        (true, true) => palette.accent.gamma_multiply(0.88),
+        (false, true) => palette.hover,
+        (false, false) => palette.button,
     };
-    let active = response.hovered() || response.is_pointer_button_down_on();
-    let fill = match (style, active) {
-        (ButtonStyle::Primary, true) => fill.lerp_to_gamma(palette.outline, 0.25),
-        (_, true) => palette.tag,
-        _ => fill,
-    };
-    let painter = ui.painter();
-    painter.rect(rect, CornerRadius::same(9), fill, stroke, StrokeKind::Inside);
+    ui.painter().rect(rect, CornerRadius::same(4), fill, Stroke::new(1.0, edge), StrokeKind::Inside);
     if response.has_focus() {
-        let ring = Stroke::new(2.0, palette.cardBorderActive);
-        painter.rect_stroke(rect.expand(3.0), CornerRadius::same(11), ring, StrokeKind::Inside);
+        let ring = Stroke::new(1.0, if primary { palette.accentText } else { palette.accent });
+        ui.painter().rect_stroke(rect.shrink(2.0), CornerRadius::same(3), ring, StrokeKind::Inside);
     }
-    let galley = painter.layout_no_wrap(label.to_owned(), font, textColor);
-    painter.galley(rect.center() - galley.size() / 2.0, galley, textColor);
-}
-
-/// Filtro con forma de píldora.
-pub fn chip(ui: &mut Ui, palette: &Palette, label: &str, selected: bool) -> Response {
-    let (fill, textColor) =
-        if selected { (palette.primary, palette.primaryText) } else { (palette.tag, palette.text) };
-    let galley = ui.painter().layout_no_wrap(label.to_owned(), bold(13.5), textColor);
-    let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + 24.0, CHIP_HEIGHT), Sense::click());
-    let enabled = ui.is_enabled();
-    response.widget_info(|| WidgetInfo::selected(Role::RadioButton, enabled, selected, label));
-    let stroke = if response.hovered() || response.has_focus() {
-        Stroke::new(1.5, palette.cardBorderActive)
-    } else {
-        Stroke::NONE
-    };
-    ui.painter().rect(rect, CornerRadius::same(14), fill, stroke, StrokeKind::Inside);
     ui.painter().galley(rect.center() - galley.size() / 2.0, galley, textColor);
     response
 }
 
-/// Texto que se corta con puntos suspensivos al llegar a `rows` líneas.
-pub fn clippedText(
-    painter: &Painter,
-    text: &str,
-    font: FontId,
-    color: Color32,
+/// Botón plano con icono de la barra de herramientas.
+pub fn toolButton(ui: &mut Ui, palette: &Palette, icon: Icon, label: &str, enabled: bool) -> Response {
+    ui.add_enabled_ui(enabled, |ui| {
+        let galley = ui.painter().layout_no_wrap(label.to_owned(), regular(TEXT_SIZE), palette.text);
+        let size = vec2(galley.size().x + 38.0, BUTTON_HEIGHT);
+        let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label));
+        if response.hovered() || response.has_focus() {
+            let edge = if response.has_focus() { palette.accent } else { Color32::TRANSPARENT };
+            let edge = Stroke::new(1.0, edge);
+            ui.painter().rect(rect, CornerRadius::same(4), palette.hover, edge, StrokeKind::Inside);
+        }
+        let color = if icon == Icon::Add { palette.accent } else { palette.textMuted };
+        icons::paint(ui.painter(), pos2(rect.left() + 16.0, rect.center().y), icon, 15.0, color);
+        ui.painter().galley(
+            pos2(rect.left() + 29.0, rect.center().y - galley.size().y / 2.0),
+            galley,
+            palette.text,
+        );
+        response
+    })
+    .inner
+}
+
+/// Botón de opción: círculo y texto.
+pub fn radio(ui: &mut Ui, palette: &Palette, label: &str, selected: bool) -> Response {
+    let galley = ui.painter().layout_no_wrap(label.to_owned(), regular(TEXT_SIZE), palette.text);
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(galley.size().x + 28.0, BUTTON_HEIGHT), Sense::click());
+    let enabled = ui.is_enabled();
+    response.widget_info(|| WidgetInfo::selected(Role::RadioButton, enabled, selected, label));
+    let active = response.hovered() || response.has_focus();
+    let center = pos2(rect.left() + 9.0, rect.center().y);
+    if selected {
+        ui.painter().circle_filled(center, 6.5, palette.accent);
+        ui.painter().circle_filled(center, 3.0, palette.field);
+    } else {
+        let edge = if active { palette.accent } else { palette.textMuted };
+        ui.painter().circle(center, 6.0, palette.field, Stroke::new(1.0, edge));
+    }
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            rect,
+            CornerRadius::same(2),
+            Stroke::new(1.0, palette.accent),
+            StrokeKind::Inside,
+        );
+    }
+    ui.painter().galley(
+        pos2(rect.left() + 21.0, rect.center().y - galley.size().y / 2.0),
+        galley,
+        palette.text,
+    );
+    response
+}
+
+/// Opciones unidas en una sola pieza; devuelve la que se acaba de pulsar.
+pub fn segmented<T: PartialEq + Copy>(
+    ui: &mut Ui,
+    palette: &Palette,
+    options: &[(T, &str)],
+    current: T,
     width: f32,
-    rows: usize,
-) -> Arc<Galley> {
-    let mut job = LayoutJob::simple(text.to_owned(), font, color, width);
-    job.wrap = TextWrapping {
-        max_width: width,
-        max_rows: rows,
-        break_anywhere: rows == 1,
-        ..TextWrapping::default()
+) -> Option<T> {
+    let mut chosen = None;
+    let (rect, _) = ui.allocate_exact_size(vec2(width, BUTTON_HEIGHT), Sense::hover());
+    let edge = Stroke::new(1.0, palette.outline);
+    ui.painter().rect(rect, CornerRadius::same(5), palette.background, edge, StrokeKind::Inside);
+    let step = width / options.len() as f32;
+    for (index, &(value, label)) in options.iter().enumerate() {
+        let start = pos2(rect.left() + step * index as f32, rect.top());
+        let part = Rect::from_min_size(start, vec2(step, BUTTON_HEIGHT));
+        let response = ui.interact(part, ui.scope_id().with(("segment", label)), Sense::click());
+        let (enabled, selected) = (ui.is_enabled(), value == current);
+        response.widget_info(|| WidgetInfo::selected(Role::RadioButton, enabled, selected, label));
+        let active = response.hovered() || response.has_focus();
+        if selected || active {
+            let fill = if selected { palette.selection } else { palette.hover };
+            let lit = selected || response.has_focus();
+            let edge = Stroke::new(1.0, if lit { palette.accent } else { Color32::TRANSPARENT });
+            ui.painter().rect(part.shrink(2.0), CornerRadius::same(4), fill, edge, StrokeKind::Inside);
+        }
+        let color = if selected || active { palette.text } else { palette.textMuted };
+        let galley = ui.painter().layout_no_wrap(label.to_owned(), regular(TEXT_SIZE), color);
+        ui.painter().galley(part.center() - galley.size() / 2.0, galley, color);
+        if response.clicked() {
+            chosen = Some(value);
+        }
+    }
+    chosen
+}
+
+/// Pestaña o etiqueta que queda marcada.
+pub fn tab(ui: &mut Ui, palette: &Palette, label: &str, selected: bool) -> Response {
+    let galley = ui.painter().layout_no_wrap(label.to_owned(), regular(TEXT_SIZE), palette.text);
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(galley.size().x + 20.0, BUTTON_HEIGHT - 1.0), Sense::click());
+    let enabled = ui.is_enabled();
+    response.widget_info(|| WidgetInfo::selected(Role::RadioButton, enabled, selected, label));
+    let active = selected || response.hovered() || response.has_focus();
+    let fill = match (selected, active) {
+        (true, _) => palette.selection,
+        (false, true) => palette.hover,
+        (false, false) => palette.button,
     };
+    let edge = if active { palette.accent } else { palette.outline };
+    ui.painter().rect(rect, CornerRadius::same(3), fill, Stroke::new(1.0, edge), StrokeKind::Inside);
+    ui.painter().galley(rect.center() - galley.size() / 2.0, galley, palette.text);
+    response
+}
+
+/// Texto que se corta con puntos suspensivos al llegar al ancho.
+pub fn clippedText(painter: &Painter, text: &str, font: FontId, color: Color32, width: f32) -> Arc<Galley> {
+    let mut job = LayoutJob::simple_singleline(text.to_owned(), font, color);
+    job.wrap =
+        TextWrapping { max_width: width, max_rows: 1, break_anywhere: true, ..TextWrapping::default() };
     painter.layout_job(job)
 }
 
@@ -137,18 +175,19 @@ pub fn clippedText(
 pub fn compactMenu(ui: &mut Ui, minWidth: f32) {
     ui.set_min_width(minWidth);
     let spacing = ui.spacing_mut();
-    spacing.item_spacing.y = 1.0;
-    spacing.button_padding = vec2(9.0, 3.0);
-    spacing.interact_size.y = 27.0;
+    spacing.item_spacing.y = 0.0;
+    spacing.button_padding = vec2(8.0, 2.0);
+    spacing.interact_size.y = 23.0;
 }
 
-/// Fila de un menú emergente.
-pub fn menuItem(ui: &mut Ui, enabled: bool, label: &str, color: Color32) -> Response {
-    let text = RichText::new(label).font(regular(14.0)).color(color);
-    ui.add_enabled(enabled, Button::new(text).corner_radius(6))
+/// Flecha fina de los desplegables.
+pub fn chevron(ui: &Ui, rect: Rect, visuals: &WidgetVisuals, _open: bool) {
+    let center = rect.center();
+    let points = vec![center + vec2(-4.0, -2.0), center + vec2(0.0, 2.0), center + vec2(4.0, -2.0)];
+    ui.painter().add(Shape::line(points, Stroke::new(1.0, visuals.fg_stroke.color)));
 }
 
-/// Desplegable con forma de píldora y nombre para los lectores de pantalla.
+/// Desplegable con nombre para los lectores de pantalla.
 pub fn dropdown<T: PartialEq + Copy>(
     ui: &mut Ui,
     name: &str,
@@ -157,26 +196,37 @@ pub fn dropdown<T: PartialEq + Copy>(
     label: impl Fn(T) -> &'static str,
 ) {
     let current = label(*value);
-    let previous = ui.style().clone();
-    let style = ui.style_mut();
-    style.spacing.button_padding = vec2(12.0, 3.0);
-    style.spacing.interact_size.y = CHIP_HEIGHT;
-    let widgets = &mut style.visuals.widgets;
-    for state in [&mut widgets.inactive, &mut widgets.hovered, &mut widgets.active, &mut widgets.open] {
-        state.corner_radius = CornerRadius::same(14);
-        state.weak_bg_fill = Color32::TRANSPARENT;
-    }
     let response = ComboBox::from_id_salt(name)
-        .selected_text(RichText::new(current).font(bold(13.5)))
+        .icon(chevron)
+        .selected_text(current)
         .show_ui(ui, |ui| {
-            ui.set_style(previous.clone());
-            compactMenu(ui, 150.0);
+            compactMenu(ui, 130.0);
             ui.style_mut().wrap_mode = Some(TextWrapMode::Extend);
             for &option in options {
-                ui.selectable_value(value, option, RichText::new(label(option)).font(regular(14.0)));
+                ui.selectable_value(value, option, label(option));
             }
         })
         .response;
-    ui.set_style(previous);
     response.widget_info(|| WidgetInfo::labeled(Role::ComboBox, true, format!("{name}: {current}")));
+}
+
+/// Sección con el título encima de su recuadro.
+pub fn groupBox<R>(ui: &mut Ui, palette: &Palette, title: &str, content: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.add_space(4.0);
+    ui.label(RichText::new(title).font(strongFont()));
+    Frame::new()
+        .fill(palette.field)
+        .stroke(Stroke::new(1.0, palette.line))
+        .corner_radius(6)
+        .inner_margin(Margin::same(12))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            content(ui)
+        })
+        .inner
+}
+
+/// Negrita del mismo tamaño que el texto normal.
+pub fn strongFont() -> FontId {
+    bold(TEXT_SIZE)
 }

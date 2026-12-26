@@ -12,39 +12,62 @@
 
 </div>
 
-Programa de escritorio para ver, crear, ordenar y mejorar tus skills de Claude Code en una galería de tarjetas. Es un único `.exe` sin servidor, sin cuentas propias y sin telemetría. Funciona sin conexión, salvo la mejora con IA.
+Programa de escritorio para ver, crear, ordenar y mejorar tus skills de Claude Code. Muestra la lista a un lado y las propiedades y el contenido al otro. Se instala en Windows o se usa en versión portable, sin servidor, sin cuentas propias y sin telemetría. Funciona sin conexión, salvo la mejora con IA.
 
 > [!NOTE]
 > SkillDeck es un proyecto independiente. No es un producto oficial de Anthropic ni está respaldado por esa empresa.
 
-![Galería de SkillDeck](assets/screenshot-es.png)
+![Ventana de SkillDeck](assets/screenshot-es.png)
 
 ## ✨ Características ✨
 
 - **Todo en un sitio:** skills personales, de tus proyectos, de plugins y sincronizadas desde claude.ai, además de los comandos antiguos. Las de plugins y claude.ai son de solo lectura.
+- **Tus skills y las de Claude, separadas:** elige **Mis skills** o **Base de Claude** encima de la lista y, dentro de cada grupo, muestra solo las favoritas.
 - **Búsqueda y filtros** por nombre, descripción, origen, estado y etiquetas.
 - **Etiquetas y favoritas:** ponle a cada skill las etiquetas que quieras y marca tus favoritas para verlas arriba. Se guardan en SkillDeck, sin tocar las skills.
 - **Nombres repetidos:** avisa y explica cuál usa Claude Code.
 - **Añadir skills:** escribe o pega el texto, o sube un `.md`, un `.txt` o un `.zip` con la carpeta completa. SkillDeck añade la cabecera que falte y propone una descripción. Si ya existe otra igual, pregunta antes de reemplazarla.
 - **Gestión completa:** crear, editar, duplicar, cambiar el nombre, copiar, mover y borrar. Lo borrado va a la papelera.
 - **Usos:** cuántas veces se ha usado cada skill y cuándo, según los registros locales de Claude Code. Si no los entiende, muestra «Sin datos de uso».
+- **Tokens:** cuántos ha gastado cada skill en total y de media por uso, con las cifras que anota Claude Code. Pulsa el total en la ficha para ver el desglose. No incluye los subagentes.
+- **Limpieza:** reúne las skills activas que no usas desde hace 60 días, las que fallan, las que repiten nombre y las que más gastan, para desactivarlas de una vez.
 - **Revisión antes de importar:** enseña todos los archivos y avisa de scripts, órdenes automáticas y permisos. No ejecuta nada. También exporta tus skills en `.zip`.
 - **Activar y desactivar** sin mover la skill, con el ajuste oficial `skillOverrides`.
 - **Editor con vista previa**, formulario de campos y plantillas. Solo cambia lo que tocas y conserva los campos que no conoce.
 - **Revisión automática:** cabecera no válida, descripción vaga o larga, archivos que faltan y acciones delicadas que Claude podría lanzar por su cuenta.
 - **Mejorar con IA:** Claude propone cambios y tú eliges cuáles aplicar.
+- **Versiones:** guarda una skill como v1, v2..., con una nota, y compara o vuelve a cualquiera de ellas.
 - **Historial:** copia de seguridad antes de cada cambio, con comparación y restauración.
-- **Español e inglés**, con tema oscuro y claro.
+- **Copia de todas tus skills** en un solo `.zip`, sin las de Claude ni las de plugins, y restauración desde el propio programa.
+- **Español e inglés**, con tema claro y oscuro.
 
 ## 🖥 Requisitos
 
-- Windows 10 u 11 de 64 bits, con OpenGL 2.0 o posterior.
+- Windows 10 u 11 (x64, ARM64 o x86), con OpenGL 2.0 o posterior.
 - Solo para **Mejorar con IA**: Claude Code instalado, con la sesión iniciada y conexión a internet.
 - Para compilarlo: [Rust](https://rustup.rs) 1.95 o posterior y las herramientas de C++ de Visual Studio.
 
 ## 📦 Guía de instalación ⚙
 
-Descarga el `.exe` desde [Releases](https://github.com/FranciscoFdez05/SkillDeck/releases) y ábrelo. No necesita instalación.
+Descarga desde [Releases](https://github.com/FranciscoFdez05/SkillDeck/releases/latest) el archivo que corresponda a tu equipo. Si dudas, elige el instalador x64.
+
+| Equipo | Instalador | Portable |
+|---|---|---|
+| Intel o AMD de 64 bits (lo habitual) | `win-x64-setup` | `win-x64-portable` |
+| ARM de 64 bits (Snapdragon) | `win-arm64-setup` | `win-arm64-portable` |
+| Intel o AMD de 32 bits | `win-x86-setup` | `win-x86-portable` |
+
+- **Instalador**, lo recomendado. Se instala para tu usuario, sin permisos de administrador, y aparece en el menú Inicio. Para actualizar, ejecuta el instalador nuevo: conserva tus ajustes, etiquetas, favoritas e historial. Al desinstalar tampoco se borran.
+- **Portable:** un solo `.exe` que funciona sin instalar nada. Ponlo en una carpeta donde puedas escribir y ábrelo. Lo guarda todo en la carpeta `data`, a su lado.
+
+Los ejecutables no están firmados, así que Windows puede mostrar un aviso de SmartScreen: pulsa **Más información > Ejecutar de todas formas**. Para comprobar la descarga, compara el resultado de `Get-FileHash <archivo>` con el archivo `SHA256SUMS`.
+
+Limitaciones de la versión portable:
+
+- No crea accesos directos ni se actualiza sola: para actualizar, sustituye el `.exe` y conserva la carpeta `data`.
+- No comparte ajustes, etiquetas ni historial con la versión instalada.
+- Lleva los datos de SkillDeck, no tus skills: muestra las del equipo donde la abras.
+- La lista de proyectos, sus etiquetas y favoritas y todo el historial dependen de las rutas. En otro equipo pueden no coincidir. Las etiquetas y favoritas de tus skills personales sí se mantienen.
 
 Si prefieres compilarlo:
 
@@ -54,19 +77,26 @@ cd SkillDeck
 cargo build --release
 ```
 
-El programa queda en `target\release\SkillDeck.exe`.
+El programa queda en `target\release\SkillDeck.exe`. Para generar los instaladores y los portables en `target\dist`, instala [Inno Setup 6](https://jrsoftware.org/isinfo.php), añade las otras arquitecturas con `rustup target add i686-pc-windows-msvc aarch64-pc-windows-msvc` y ejecuta:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\package.ps1
+```
 
 ## 📋 Guía de uso 🕹
 
 1. Al abrirlo verás tus skills personales, las de `~/.claude/skills`.
 2. Para ver las de un proyecto, entra en **Ajustes > Añadir proyecto** y elige su carpeta raíz.
 3. Pulsa **Añadir skill** para crear una o subir un archivo. También puedes arrastrarlo a la ventana.
-4. Pulsa **Editar** para cambiar una skill, o el botón de los tres puntos para el resto de acciones.
+4. Pulsa **Editar** para cambiar una skill, o usa el menú **Skill** (o el botón derecho) para el resto de acciones.
 5. Si aparece **Nombre repetido**, púlsalo para saber cuál tiene preferencia.
-6. En el editor, abre **Revisión** para ver los avisos e **Historial** para comparar o recuperar una versión anterior.
+6. En el editor, abre **Revisión** para ver los avisos, **Versiones** para guardar la skill tal como está y volver a ella más adelante, e **Historial** para comparar o recuperar las copias automáticas. **Guardar copia de mis skills** no incluye las versiones ni el historial.
 7. **Mejorar con IA** envía el texto de `SKILL.md` a Claude mediante tu Claude Code y gasta cuota de tu cuenta. Te avisa antes de empezar, no pide ni guarda claves y no guarda nada hasta que pulses **Guardar**.
-8. Para compartir una skill, elige **Exportar** en el menú de los tres puntos. **Importar** abre directamente un archivo recibido: revisa los avisos antes de confirmar.
-9. Pulsa la estrella de una tarjeta para hacerla favorita y elige **Etiquetas** en su menú para clasificarla.
+8. Para compartir una skill, elige **Exportar** en el menú **Skill**. **Importar** abre directamente un archivo recibido: revisa los avisos antes de confirmar.
+9. Pulsa la estrella de una fila para hacerla favorita y elige **Etiquetas** en el menú **Skill** para clasificarla. Pulsa una cabecera de la lista para ordenar por ella.
+10. Para guardar todas tus skills, elige **Archivo > Guardar copia de mis skills**. Incluye también favoritas, etiquetas, qué skills están desactivadas, el idioma, el tema y el orden de la lista.
+11. Para recuperarlas, elige **Archivo > Restaurar copia**. Verás qué falta y qué ha cambiado, y eliges qué restaurar. Si un proyecto ya no está donde estaba, indica su carpeta. Las de claude.ai no se restauran, porque las descarga Claude Code. Admite copias de hasta 500 MB sin comprimir; si la tuya es mayor, descomprímela y copia `personal\.claude` en `~/.claude` y cada carpeta de `projects` en su proyecto.
+12. Para desactivar lo que sobra, elige **Herramientas > Limpieza**. Vienen marcadas las que no usas. Si hay menos de 60 días de registros, se mira desde que empiezan, y con menos de una semana no se propone ninguna por falta de uso. No borra nada. Para recuperar una, busca con el estado **Desactivadas** y actívala.
 
 | Atajo | Acción |
 |---|---|
@@ -75,7 +105,7 @@ El programa queda en `target\release\SkillDeck.exe`.
 | `Ctrl+S` | Guardar en el editor |
 | `F5` | Volver a leer las skills |
 
-Los ajustes y las copias de seguridad se guardan en `%LOCALAPPDATA%\SkillDeck`. Las copias no se borran solas. Ahí se guarda también el recuento de usos, porque Claude Code borra sus registros a los 30 días si no lo cambias.
+Los ajustes y las copias de seguridad se guardan en `%LOCALAPPDATA%\SkillDeck`, o en `data` en la versión portable. Las copias no se borran solas. Ahí se guarda también el recuento de usos y tokens, porque Claude Code borra sus registros a los 30 días si no lo cambias.
 
 Para probarlo sin tocar tus skills, usa otras carpetas:
 
@@ -89,9 +119,7 @@ Las propuestas y los avisos de errores son bienvenidos en [Issues](https://githu
 
 ## 📜 Licencia
 
-[MIT](LICENSE)
-
-La fuente Schibsted Grotesk usa la licencia [OFL 1.1](assets/fonts/OFL.txt).
+[MIT](LICENSE). Los avisos de los componentes incluidos están en [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) y en **Ayuda > Licencias**.
 
 ---
 

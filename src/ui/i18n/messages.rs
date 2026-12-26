@@ -2,10 +2,11 @@
 
 use std::time::SystemTime;
 
-use super::formatDate;
+use super::{Texts, countText, formatDate, originLabel};
 use crate::core::claude::assistant::AssistantError;
+use crate::core::cleanup::Reason;
 use crate::core::error::CoreError;
-use crate::core::package::{MAX_BYTES, MAX_FILES, PackageProblem, RiskKind};
+use crate::core::package::{PackageProblem, RiskKind};
 use crate::core::skill::precedence::Rule;
 use crate::core::skill::review::{IssueKind, MAX_LINES, MAX_LISTING_CHARS};
 use crate::core::storage::config::Language;
@@ -94,7 +95,7 @@ pub fn errorText(language: Language, error: &CoreError) -> String {
 }
 
 fn packageText(language: Language, problem: &PackageProblem) -> String {
-    let megabytes = MAX_BYTES / (1024 * 1024);
+    const MEGABYTE: u64 = 1024 * 1024;
     let (spanish, english) = match problem {
         PackageProblem::Unsupported => (
             "Solo se admiten archivos .md, .txt y .zip.".into(),
@@ -107,13 +108,13 @@ fn packageText(language: Language, problem: &PackageProblem) -> String {
         PackageProblem::NotZip => {
             ("El archivo no es un .zip válido.".into(), "The file is not a valid .zip.".into())
         }
-        PackageProblem::TooBig => (
-            format!("Ocupa más de {megabytes} MB, el máximo que se admite."),
-            format!("It takes up more than {megabytes} MB, the maximum allowed."),
+        PackageProblem::TooBig(limit) => (
+            format!("Ocupa más de {} MB, el máximo que se admite.", limit / MEGABYTE),
+            format!("It takes up more than {} MB, the maximum allowed.", limit / MEGABYTE),
         ),
-        PackageProblem::TooManyFiles => (
-            format!("Tiene más de {MAX_FILES} archivos, el máximo que se admite."),
-            format!("It has more than {MAX_FILES} files, the maximum allowed."),
+        PackageProblem::TooManyFiles(limit) => (
+            format!("Tiene más de {limit} archivos, el máximo que se admite."),
+            format!("It has more than {limit} files, the maximum allowed."),
         ),
         PackageProblem::Encrypted => {
             ("El .zip tiene contraseña.".into(), "The .zip is password-protected.".into())
@@ -135,8 +136,12 @@ fn packageText(language: Language, problem: &PackageProblem) -> String {
             "It does not contain a skill: a SKILL.md text file is missing.".into(),
         ),
         PackageProblem::SeveralSkills => (
-            "Contiene varias skills. Importa un .zip por cada una.".into(),
-            "It contains several skills. Import one .zip for each.".into(),
+            "Contiene varias skills. Importa un .zip por cada una o, si es una copia de SkillDeck, usa Archivo > Restaurar copia.".into(),
+            "It contains several skills. Import one .zip for each or, if it is a SkillDeck backup, use File > Restore a backup.".into(),
+        ),
+        PackageProblem::NotBackup => (
+            "No es una copia de SkillDeck. Para añadir una sola skill, usa Importar.".into(),
+            "It is not a SkillDeck backup. To add a single skill, use Import.".into(),
         ),
     };
     if language == Language::Spanish { spanish } else { english }
@@ -219,6 +224,54 @@ pub fn assistantErrorText(language: Language, error: &AssistantError) -> String 
         }
     };
     if language == Language::Spanish { spanish.to_owned() } else { english.to_owned() }
+}
+
+pub fn backupText(language: Language, count: usize) -> String {
+    let count = countText(language, count);
+    match language {
+        Language::Spanish => format!("Copia de seguridad guardada: {count}"),
+        Language::English => format!("Backup saved: {count}"),
+    }
+}
+
+/// Sin skills nuevas, la copia aún puede haber recuperado etiquetas y ajustes.
+pub fn restoredText(language: Language, count: usize) -> String {
+    let text = if language == Language::Spanish { "Copia restaurada" } else { "Backup restored" };
+    if count == 0 { text.to_owned() } else { format!("{text}: {}", countText(language, count)) }
+}
+
+/// Por qué aparece una skill en la limpieza.
+pub fn cleanupText(language: Language, texts: &Texts, reason: &Reason) -> String {
+    let spanish = language == Language::Spanish;
+    match reason {
+        Reason::Unused(since) if spanish => format!("Ningún uso desde el {}.", formatDate(language, *since)),
+        Reason::Unused(since) => format!("No uses since {}.", formatDate(language, *since)),
+        Reason::Problems(problems) => {
+            let first = issueText(language, &problems[0]);
+            match problems.len() - 1 {
+                0 => first,
+                more if spanish => format!("{first} (y {more} más en Revisión)"),
+                more => format!("{first} (and {more} more in Review)"),
+            }
+        }
+        Reason::Repeated { rule, winner } => conflictText(language, *rule, &originLabel(texts, winner)),
+        Reason::Costly(average) => {
+            let average = tokensText(language, *average);
+            if spanish {
+                format!("Gasta mucho: {average} de tokens de media por uso.")
+            } else {
+                format!("Expensive: {average} tokens per use on average.")
+            }
+        }
+    }
+}
+
+pub fn disabledText(language: Language, count: usize) -> String {
+    match (language, count) {
+        (Language::Spanish, 1) => "1 skill desactivada".to_owned(),
+        (Language::Spanish, _) => format!("{count} skills desactivadas"),
+        (Language::English, _) => format!("Disabled: {}", countText(language, count)),
+    }
 }
 
 /// Motivo por el que se guardó una versión.
@@ -331,6 +384,42 @@ pub fn sizeText(language: Language, bytes: u64) -> String {
     if language == Language::Spanish { text.replace('.', ",") } else { text }
 }
 
+/// Cifra corta: `950`, `12,3 k` o `4,5 M`.
+pub fn tokensText(language: Language, count: u64) -> String {
+    let text = match count {
+        0..1000 => return count.to_string(),
+        // A partir de aquí, el redondeo daría `1000,0 k`.
+        1000..999_950 => format!("{:.1} k", count as f64 / 1000.0),
+        _ => format!("{:.1} M", count as f64 / 1_000_000.0),
+    };
+    if language == Language::Spanish { text.replace('.', ",") } else { text }
+}
+
+/// Cifra completa, con los millares separados.
+pub fn wholeNumber(language: Language, count: u64) -> String {
+    let digits = count.to_string();
+    let mut text = String::new();
+    for (position, digit) in digits.chars().enumerate() {
+        if position > 0 && (digits.len() - position).is_multiple_of(3) {
+            text.push(if language == Language::Spanish { '.' } else { ',' });
+        }
+        text.push(digit);
+    }
+    text
+}
+
+/// Aviso cuando la media no cubre todos los usos.
+pub fn measuredText(language: Language, measured: usize, uses: usize) -> String {
+    match language {
+        Language::Spanish => {
+            format!("Medido en {measured} de {uses} usos. Los registros de los demás no dicen los tokens.")
+        }
+        Language::English => {
+            format!("Measured in {measured} of {uses} uses. The logs of the others do not say the tokens.")
+        }
+    }
+}
+
 fn usesCount(language: Language, count: usize) -> String {
     match (language, count) {
         (Language::Spanish, 0) => "Sin usos".to_owned(),
@@ -342,7 +431,7 @@ fn usesCount(language: Language, count: usize) -> String {
     }
 }
 
-/// Resumen para la tarjeta, con la fecha del último uso.
+/// Resumen para las propiedades, con la fecha del último uso.
 pub fn usageLabel(language: Language, count: usize, last: Option<SystemTime>) -> String {
     let count = usesCount(language, count);
     last.map_or(count.clone(), |last| format!("{count} · {}", formatDate(language, last)))
@@ -356,5 +445,23 @@ pub fn usageText(language: Language, count: usize, since: Option<SystemTime>) ->
     match language {
         Language::Spanish => format!("{count} desde el {date}, cuando empiezan los registros."),
         Language::English => format!("{count} since {date}, when the logs begin."),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn writesTokens() {
+        let short = |count| tokensText(Language::Spanish, count);
+        assert_eq!([short(0), short(999), short(1000)], ["0", "999", "1,0 k"]);
+        assert_eq!([short(12_345), short(999_949), short(999_950)], ["12,3 k", "999,9 k", "1,0 M"]);
+        assert_eq!(tokensText(Language::English, 11_333_007), "11.3 M");
+        let whole = |count| wholeNumber(Language::Spanish, count);
+        assert_eq!(
+            [whole(7), whole(123), whole(1234), whole(11_333_007)],
+            ["7", "123", "1.234", "11.333.007"]
+        );
     }
 }

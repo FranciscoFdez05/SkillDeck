@@ -10,6 +10,7 @@ use crate::core::storage::files;
 
 mod plugins;
 mod reader;
+mod synced;
 
 use reader::{buildSkill, fileName, readSkill};
 
@@ -76,8 +77,12 @@ fn scanLevel(base: &Path, origin: &Origin, levelOverrides: &OverrideSet, skills:
 
 fn scanSynced(claudeDir: &Path, skills: &mut Vec<Skill>) {
     for bucket in sortedEntries(&claudeDir.join("skills").join("synced")) {
+        let uploaded = synced::uploadedByUser(&bucket);
         for folder in sortedEntries(&bucket) {
-            skills.extend(readSkill(&folder, &Origin::Synced, "anthropic-skills:"));
+            if let Some(mut skill) = readSkill(&folder, &Origin::Synced, "anthropic-skills:") {
+                skill.fromAnthropic = !uploaded.contains(&skill.key) && !uploaded.contains(&skill.name);
+                skills.push(skill);
+            }
         }
     }
 }

@@ -10,8 +10,9 @@ use chrono::{DateTime, Datelike, Local};
 use crate::core::skill::Origin;
 use crate::core::storage::config::Language;
 pub use messages::{
-    assistantErrorText, conflictText, errorText, fieldHelp, issueText, reasonText, riskText, sizeText,
-    usageLabel, usageText,
+    assistantErrorText, backupText, cleanupText, conflictText, disabledText, errorText, fieldHelp, issueText,
+    measuredText, reasonText, restoredText, riskText, sizeText, tokensText, usageLabel, usageText,
+    wholeNumber,
 };
 pub use strings::Texts;
 use strings::{ENGLISH, SPANISH};

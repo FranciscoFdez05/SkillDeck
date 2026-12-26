@@ -6,7 +6,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-use eframe::egui::{DroppedFile, Key, Modifiers, accesskit::Role, vec2};
+use eframe::egui::{
+    DroppedFile, Key, MissingGlyphPolicy, Modifiers, RawInput, ViewportCommand, ViewportEvent, ViewportId,
+    accesskit::Role, vec2,
+};
 use egui_kittest::{
     Harness,
     kittest::{NodeT, Queryable},
@@ -48,6 +51,7 @@ fn fakeClaude() -> Option<PathBuf> {
 thread_local! {
     /// Lo que se "elige" en las ventanas de abrir y guardar. Cada prueba tiene su hilo.
     static CHOSEN_ZIP: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+    static CHOSEN_FOLDER: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
 }
 
 fn chosenZip() -> Option<PathBuf> {
@@ -57,8 +61,9 @@ fn chosenZip() -> Option<PathBuf> {
 const FAKE_SYSTEM: System = System {
     trash: fakeTrash,
     openFolder: |_| Ok(()),
-    pickFolder: || None,
+    pickFolder: || CHOSEN_FOLDER.with_borrow(Clone::clone),
     pickSkill: chosenZip,
+    pickZip: chosenZip,
     saveZip: |_| chosenZip(),
     findClaude: fakeClaude,
 };
@@ -112,6 +117,9 @@ impl Fixture {
                     };
                     SkillDeckApp::new(ui.ctx(), paths, FAKE_SYSTEM)
                 });
+                // Como en la aplicación: un cuadro si ninguna fuente tiene el carácter.
+                ui.ctx().set_missing_glyph_policy(MissingGlyphPolicy::Tofu);
+                eframe::App::logic(app, ui.ctx(), &mut eframe::Frame::_new_kittest());
                 app.draw(ui);
             },
             None,
@@ -125,12 +133,15 @@ impl Fixture {
 }
 
 fn click(harness: &mut Harness<'static, App>, label: &str) {
-    harness.get_by_role_and_label(Role::Button, label).click();
+    // Con un menú o un diálogo abierto, el último es el de encima.
+    harness.get_all_by_role_and_label(Role::Button, label).last().unwrap().click();
     harness.run_steps(3);
 }
 
 fn openMenu(harness: &mut Harness<'static, App>, command: &str) {
-    click(harness, &format!("Más acciones: {command}"));
+    harness.get_by_role_and_label(Role::ListItem, command).click();
+    harness.run_steps(3);
+    click(harness, "Skill");
 }
 
 fn typeInto(harness: &mut Harness<'static, App>, role: Role, text: &str) {
@@ -205,7 +216,7 @@ fn addsAWrittenSkillAndAsksBeforeReplacing() {
             "---\nname: changelog-dos\ndescription: \"Resume actas: úsala tras reunirse.\"\n---\n\n{content}Más.\n"
         )
     );
-    // La tarjeta aparece sin reiniciar, aunque el filtro anterior la ocultara.
+    // La fila aparece sin reiniciar, aunque el filtro anterior la ocultara.
     harness.get_by_role_and_label(Role::ListItem, "/changelog-dos");
 }
 
@@ -253,8 +264,8 @@ fn addsALooseFileAfterReviewingIt() {
     assert!(hasText(&harness, "a medias"));
 }
 
-fn cardNames(harness: &Harness<'static, App>) -> Vec<String> {
-    harness.get_all_by_role(Role::ListItem).filter_map(|card| card.accesskit_node().label()).collect()
+fn rowNames(harness: &Harness<'static, App>) -> Vec<String> {
+    harness.get_all_by_role(Role::ListItem).filter_map(|row| row.accesskit_node().label()).collect()
 }
 
 #[test]
@@ -262,10 +273,10 @@ fn tagsAndFavoritesStayOutOfTheSkills() {
     let fixture = Fixture::new(Language::Spanish, ThemeChoice::Dark);
     let original = fixture.read(REVIEW_SKILL);
     let mut harness = fixture.open(1240.0, 2000.0, false);
-    assert_ne!(cardNames(&harness)[0], "/revisar-textos");
+    assert_ne!(rowNames(&harness)[0], "/revisar-textos");
     harness.get_by_role_and_label(Role::CheckBox, "Favorita: /revisar-textos").click();
     harness.run_steps(3);
-    assert_eq!(cardNames(&harness)[0], "/revisar-textos");
+    assert_eq!(rowNames(&harness)[0], "/revisar-textos");
 
     openMenu(&mut harness, "/revisar-textos");
     click(&mut harness, "Etiquetas...");
@@ -273,7 +284,7 @@ fn tagsAndFavoritesStayOutOfTheSkills() {
     click(&mut harness, "Guardar");
     harness.get_by_role_and_label(Role::RadioButton, "casa").click();
     harness.run_steps(3);
-    assert_eq!(cardNames(&harness), ["/revisar-textos"]);
+    assert_eq!(rowNames(&harness), ["/revisar-textos"]);
 
     // Siguen ahí al volver a abrir el programa y tras cambiar el nombre.
     drop(harness);
@@ -283,7 +294,7 @@ fn tagsAndFavoritesStayOutOfTheSkills() {
     harness.get_all_by_role(Role::TextInput).last().unwrap().type_text("-ya");
     harness.run_steps(3);
     click(&mut harness, "Cambiar nombre");
-    assert_eq!(cardNames(&harness)[0], "/revisar-textos-ya");
+    assert_eq!(rowNames(&harness)[0], "/revisar-textos-ya");
     let renamed = "home/.claude/skills/revisar-textos-ya/SKILL.md";
     assert_eq!(fixture.read(renamed), original.replace("name: revisar-textos", "name: revisar-textos-ya"));
     assert!(fixture.read("data/config.json").contains("personal|skill|revisar-textos-ya"));
@@ -304,6 +315,38 @@ fn tagsAndFavoritesStayOutOfTheSkills() {
 }
 
 #[test]
+fn separatesOwnSkillsFromClaudeOnes() {
+    let fixture = Fixture::new(Language::Spanish, ThemeChoice::Dark);
+    for name in ["pdf", "docx", "subida"] {
+        let text = format!("---\nname: {name}\ndescription: Prueba.\n---\n");
+        fixture.write(&format!("home/.claude/skills/synced/cuenta/{name}/SKILL.md"), &text);
+    }
+    fixture.write(
+        "home/.claude/skills/synced/cuenta/manifest.json",
+        r#"{"skills": [
+            {"skillId": "pdf", "name": "pdf", "source": "anthropic"},
+            {"skillId": "docx", "name": "docx", "source": "anthropic-example"},
+            {"skillId": "skill_01", "name": "subida", "source": "custom"}
+        ]}"#,
+    );
+    let mut harness = fixture.open(1240.0, 2000.0, false);
+    openTab(&mut harness, "Mis skills (6)");
+    let own = rowNames(&harness);
+    assert_eq!(own.len(), 6);
+    assert!(own.contains(&"/anthropic-skills:subida".to_owned()));
+
+    openTab(&mut harness, "Base de Claude (2)");
+    assert_eq!(rowNames(&harness), ["/anthropic-skills:docx", "/anthropic-skills:pdf"]);
+    assert!(harness.query_by_label("Grupo: Base de Claude").is_some());
+    harness.get_by_role_and_label(Role::CheckBox, "Favorita: /anthropic-skills:pdf").click();
+    harness.run_steps(3);
+    openTab(&mut harness, "Favoritas (1)");
+    assert_eq!(rowNames(&harness), ["/anthropic-skills:pdf"]);
+    openTab(&mut harness, "Mis skills (6)");
+    assert!(harness.query_by_role(Role::ListItem).is_none(), "las favoritas se cuentan por grupo");
+}
+
+#[test]
 fn searchIgnoresAccentsAndFilters() {
     let fixture = Fixture::new(Language::Spanish, ThemeChoice::Dark);
     let mut harness = fixture.open(1240.0, 2000.0, false);
@@ -313,10 +356,22 @@ fn searchIgnoresAccentsAndFilters() {
     harness.get_by_role_and_label(Role::ListItem, "/revisar-textos");
     typeInto(&mut harness, Role::TextInput, "nada parecido");
     click(&mut harness, "Quitar filtros");
-    harness.get_by_role_and_label(Role::RadioButton, "Comandos").click();
+    harness.get_by_role_and_label(Role::ComboBox, "Origen: Todas").click();
     harness.run_steps(3);
+    click(&mut harness, "Comandos");
     harness.get_by_role_and_label(Role::ListItem, "/git:ramas");
     assert_eq!(harness.get_all_by_role(Role::ListItem).count(), 1);
+}
+
+#[test]
+fn detailsShowTheWholeFile() {
+    let fixture = Fixture::with(Language::Spanish, ThemeChoice::Light, &[]);
+    let text = format!("# Larga\n{}{} final", "línea\n".repeat(200), "ancha ".repeat(100));
+    fixture.write("home/.claude/skills/larga/SKILL.md", &text);
+    let mut harness = fixture.open(1240.0, 900.0, false);
+    harness.get_by_role_and_label(Role::ListItem, "/larga").click();
+    harness.run_steps(3);
+    assert!(harness.get_all_by_role(Role::Label).any(|label| label.value().as_deref() == Some(&*text)));
 }
 
 #[test]
@@ -366,6 +421,32 @@ fn editsSavesAndProtectsUnsavedChanges() {
     assert_eq!(fixture.read("home/.claude/skills/revisar-textos/SKILL.md"), "de fuera");
     click(&mut harness, "Reemplazar");
     assert_eq!(fixture.read("home/.claude/skills/revisar-textos/SKILL.md"), "mio");
+}
+
+/// Con la ventana minimizada, eframe solo llama a `logic`: la pregunta no puede
+/// depender de que se dibuje.
+#[test]
+fn closingAsksBeforeLosingChanges() {
+    let fixture = Fixture::new(Language::Spanish, ThemeChoice::Light);
+    let paths = Paths { claudeDir: fixture.path("home/.claude"), dataDir: fixture.path("data"), home: None };
+    let mut harness = fixture.open(1240.0, 2000.0, false);
+    typeInto(&mut harness, Role::TextInput, "ortografia");
+    click(&mut harness, "Editar");
+    typeInto(&mut harness, Role::MultilineTextInput, "texto nuevo");
+    let mut input = RawInput::default();
+    input.viewports.entry(ViewportId::ROOT).or_default().events.push(ViewportEvent::Close);
+    let ctx = harness.ctx.clone();
+    let close = |app: &mut SkillDeckApp| {
+        let output = ctx.run_logic(&input, |ctx| {
+            eframe::App::logic(app, ctx, &mut eframe::Frame::_new_kittest());
+        });
+        let commands = output.viewport_commands.get(&ViewportId::ROOT).cloned().unwrap_or_default();
+        commands.contains(&ViewportCommand::CancelClose)
+    };
+    assert!(close(harness.state_mut().as_mut().unwrap()));
+    assert!(!close(&mut SkillDeckApp::new(&ctx, paths, FAKE_SYSTEM)));
+    harness.run_steps(3);
+    harness.get_by_label("¿Salir sin guardar?");
 }
 
 #[test]
@@ -425,13 +506,106 @@ fn formChangesOnlyItsField() {
 }
 
 #[test]
+fn settingsChangeThemeAndLanguage() {
+    let fixture = Fixture::new(Language::Spanish, ThemeChoice::Dark);
+    let mut harness = fixture.open(1240.0, 760.0, false);
+    click(&mut harness, "Ajustes");
+    harness.get_by_role_and_label(Role::RadioButton, "Claro").click();
+    harness.run_steps(3);
+    harness.get_by_role_and_label(Role::RadioButton, "English").click();
+    harness.run_steps(3);
+    harness.get_by_role_and_label(Role::RadioButton, "Light");
+    let config = Config::load(&fixture.path("data"));
+    assert!(config.theme == ThemeChoice::Light && config.language == Language::English);
+}
+
+/// Todas las lecturas pasan por el mismo hilo: tiene que seguir vivo tras la primera.
+#[test]
+fn refreshingReadsTheUsageAgain() {
+    let fixture = Fixture::new(Language::Spanish, ThemeChoice::Light);
+    let mut harness = fixture.open(1240.0, 900.0, false);
+    assert!(harness.query_by_label_contains("Sin datos de uso").is_some());
+    for (day, expected) in [(20, "1 uso ·"), (21, "2 usos ·"), (22, "3 usos ·")] {
+        let used = logs::typed("changelog", &format!("2026-12-{day}T10:00:00.000Z"), "C:/x");
+        fixture.write(&format!("home/.claude/projects/p/{day}.jsonl"), &logs::lines(&[used]));
+        harness.key_press(Key::F5);
+        harness.run_steps(2);
+        std::thread::sleep(Duration::from_millis(100));
+        harness.run_steps(2);
+        assert!(harness.query_by_label_contains(expected).is_some(), "falta «{expected}»");
+    }
+}
+
+#[test]
+fn helpShowsTheLicenses() {
+    let fixture = Fixture::new(Language::Spanish, ThemeChoice::Light);
+    let mut harness = fixture.open(1000.0, 700.0, false);
+    click(&mut harness, "Ayuda");
+    harness.get_by_label_contains("Licencias").click();
+    // El diálogo se recoloca al abrirse.
+    harness.run_steps(8);
+    assert!(harness.query_by_label("MIT License").is_some());
+    click(&mut harness, "Cerrar");
+    assert!(harness.query_by_label("MIT License").is_none());
+}
+
+/// Archivos dañados, enormes o raros: se avisa o se omiten, pero nada se cierra.
+#[test]
+fn survivesDamagedFiles() {
+    let fixture = Fixture::new(Language::Spanish, ThemeChoice::Light);
+    let huge = format!("---\nname: enorme\ndescription: x\n---\n{}", "línea larga 🦀 ".repeat(60_000));
+    fixture.write("home/.claude/skills/enorme/SKILL.md", &huge);
+    fixture.write("home/.claude/skills/vacia/SKILL.md", "");
+    fixture.write("home/.claude/skills/rota/SKILL.md", "---\nname: [\n: :\n---\n\u{202e}\u{0}\u{feff}ñ𝕏\n");
+    fs::create_dir_all(fixture.path("home/.claude/skills/binaria")).unwrap();
+    fs::write(fixture.path("home/.claude/skills/binaria/SKILL.md"), [0xff, 0xfe, 0x00, 0xd8]).unwrap();
+    fixture.write("home/.claude/settings.json", "{roto");
+    fixture.write("home/.claude/projects/p/a.jsonl", "{\"type\": \"user\"\nbasura\u{0}");
+    fixture.write("data/usage.json", "[]");
+    let mut harness = fixture.open(1000.0, 700.0, false);
+    for folder in ["enorme", "vacia", "rota", "binaria"] {
+        let row = harness
+            .get_all_by_role(Role::ListItem)
+            .find(|row| row.accesskit_node().label().is_some_and(|label| label.contains(folder)));
+        row.unwrap_or_else(|| panic!("falta {folder}")).click();
+        harness.run_steps(3);
+        click(&mut harness, "Editar");
+        if harness.query_by_role_and_label(Role::Button, "Volver").is_some() {
+            openTab(&mut harness, "Vista previa");
+            openTab(&mut harness, "Campos");
+            click(&mut harness, "Volver");
+        }
+    }
+    fixture.write("mala.zip", "PK\u{3}\u{4}esto no es un zip");
+    CHOSEN_ZIP.set(Some(fixture.path("mala.zip")));
+    click(&mut harness, "Importar");
+    harness.run_steps(3);
+}
+
+/// Sin permiso para guardar: se avisa y se puede seguir usando.
+#[test]
+fn survivesAnUnwritableDataFolder() {
+    let fixture = Fixture::new(Language::Spanish, ThemeChoice::Light);
+    fs::remove_dir_all(fixture.path("data")).unwrap();
+    fixture.write("data", "aquí no cabe una carpeta");
+    let mut harness = fixture.open(1000.0, 700.0, false);
+    let star =
+        |harness: &Harness<'static, App>| harness.query_all_by_label("Marcar como favorita").next().is_some();
+    openMenu(&mut harness, "/revisar-textos");
+    assert!(star(&harness));
+    harness.get_all_by_label_contains("Marcar como favorita").last().unwrap().click();
+    harness.run_steps(3);
+    assert!(harness.query_by_label_contains("data").is_some(), "falta el aviso");
+}
+
+#[test]
 fn historyComparesAndRestores() {
     let fixture = Fixture::new(Language::Spanish, ThemeChoice::Dark);
     let original = fixture.read(REVIEW_SKILL);
     let mut harness = fixture.open(1240.0, 1400.0, false);
     openEditor(&mut harness, "ortografia");
     openTab(&mut harness, "Historial");
-    assert!(harness.query_by_label_contains("Aún no hay versiones").is_some());
+    assert!(harness.query_by_label_contains("Aún no hay copias automáticas").is_some());
     typeInto(&mut harness, Role::MultilineTextInput, "otra cosa");
     click(&mut harness, "Guardar");
     click(&mut harness, "Comparar");
@@ -440,6 +614,33 @@ fn historyComparesAndRestores() {
     harness.get_all_by_role_and_label(Role::Button, "Restaurar").last().unwrap().click();
     harness.run_steps(3);
     assert_eq!(fixture.read(REVIEW_SKILL), original);
+}
+
+#[test]
+fn savesVersionsAndGoesBackToThem() {
+    let fixture = Fixture::new(Language::Spanish, ThemeChoice::Dark);
+    let original = fixture.read(REVIEW_SKILL);
+    let mut harness = fixture.open(1240.0, 1400.0, false);
+    typeInto(&mut harness, Role::TextInput, "ortografia");
+    click(&mut harness, "Guardar la primera");
+    assert!(harness.query_by_label("Aún no has guardado ninguna versión.").is_some());
+    typeInto(&mut harness, Role::TextInput, "La buena");
+    click(&mut harness, "Guardar versión");
+    assert!(harness.query_by_label("v1").is_some() && harness.query_by_label("La buena").is_some());
+
+    typeInto(&mut harness, Role::MultilineTextInput, "otra cosa");
+    assert!(harness.query_by_label("Guarda antes tus cambios.").is_some());
+    click(&mut harness, "Guardar");
+    click(&mut harness, "Guardar versión");
+    assert!(harness.query_by_label("v2").is_some());
+    // La más reciente va primero.
+    click(&mut harness, "Comparar");
+    click(&mut harness, "Restaurar");
+    click(&mut harness, "Restaurar");
+    assert_eq!(fixture.read(REVIEW_SKILL), original);
+    assert!(harness.query_by_label("v1").is_some(), "vuelve a la lista de versiones");
+    click(&mut harness, "Volver");
+    assert!(harness.query_by_label_contains("v2 · ").is_some());
 }
 
 #[test]
@@ -473,12 +674,22 @@ fn proposalAppliesOnlyWhatIsAccepted() {
     assert_eq!(fixture.read(REVIEW_SKILL), expected);
 }
 
-/// Usos de ejemplo de dos skills de la galería.
+/// Usos de ejemplo de dos skills.
 fn writeUsage(fixture: &Fixture, names: [&str; 2]) {
     let time = |day: u8| format!("2026-12-{day}T10:30:00.000Z");
     let mut entries = vec![logs::message("hola", &time(10))];
-    entries.extend((11..19).map(|day| logs::typed(names[0], &time(day), "C:/x")));
-    entries.extend((20..23).map(|day| logs::called(&day.to_string(), names[1], &time(day), "C:/x")));
+    for day in 11..19 {
+        entries.push(logs::typed(names[0], &time(day), "C:/x"));
+        // Los registros más antiguos no llevan los tokens.
+        if day > 12 {
+            let tokens = [9000 + u64::from(day) * 100, 150_000, 1200];
+            entries.push(logs::reply(&format!("m{day}"), names[0], &time(day), tokens));
+        }
+    }
+    for day in 20..23 {
+        entries.push(logs::called(&day.to_string(), names[1], &time(day), "C:/x"));
+        entries.push(logs::reply(&format!("m{day}"), names[1], &time(day), [3000, 40_000, 500]));
+    }
     fixture.write("home/.claude/projects/p/a.jsonl", &logs::lines(&entries));
 }
 
@@ -499,6 +710,57 @@ fn showsAndSortsByUsage() {
     click(&mut harness, "Usos");
     assert!(harness.query_by_label_contains("3 usos desde el 10 dic 2026").is_some());
     assert_eq!(harness.get_all_by_label("La usó Claude").count(), 3);
+    assert!(harness.query_by_label("130.500").is_some(), "total");
+    assert_eq!(harness.get_all_by_label("43,5 k").count(), 3);
+    assert!(harness.query_by_label_contains("Medido en").is_none());
+    click(&mut harness, "Cerrar");
+    assert!(harness.query_by_label("Tokens en total: 130,5 k").is_none(), "es un enlace al desglose");
+    assert!(harness.query_by_label("Media por uso: 43,5 k").is_some());
+    harness.get_by_role_and_label(Role::ColumnHeader, "Tokens").click();
+    harness.run_steps(3);
+    assert_eq!(rowNames(&harness)[..2], ["/changelog", "/revisar-textos"]);
+    harness.get_all_by_role_and_label(Role::ListItem, "/changelog").next().unwrap().click();
+    harness.run_steps(3);
+    click(&mut harness, "970,5 k");
+    assert!(harness.query_by_label_contains("Medido en 6 de 8 usos").is_some());
+}
+
+/// Deja `revisar-textos` antigua y sin usos, y abre la limpieza.
+fn openCleanup(fixture: &Fixture, harness: &mut Harness<'static, App>) {
+    let file = fixture.path("home/.claude/skills/revisar-textos/SKILL.md");
+    let old = std::time::SystemTime::now() - Duration::from_secs(400 * 24 * 60 * 60);
+    fs::File::options().write(true).open(file).unwrap().set_modified(old).unwrap();
+    click(harness, "Herramientas");
+    harness.get_by_label_contains("Limpieza").click();
+    harness.run_steps(4);
+    std::thread::sleep(Duration::from_millis(300));
+    harness.run_steps(4);
+}
+
+#[test]
+fn cleanupDisablesWhatIsNotUsed() {
+    let fixture = Fixture::new(Language::Spanish, ThemeChoice::Light);
+    writeUsage(&fixture, ["changelog", "git:ramas"]);
+    let mut harness = fixture.open(1240.0, 1200.0, false);
+    openCleanup(&fixture, &mut harness);
+    assert!(harness.query_by_label_contains("Ningún uso desde el").is_some());
+    assert!(harness.query_by_label_contains("otra skill tiene la misma clave").is_some());
+    click(&mut harness, "Desmarcar todos");
+    assert!(harness.query_by_label("Desactivar (0)").is_some());
+    harness.get_by_role_and_label(Role::CheckBox, "/revisar-textos · Personal").click();
+    harness.run_steps(3);
+    assert!(!fixture.path("home/.claude/settings.json").exists(), "falta confirmar");
+    click(&mut harness, "Desactivar (1)");
+    assert!(harness.query_by_label("1 skill desactivada").is_some());
+    let settings: serde_json::Value =
+        serde_json::from_str(&fixture.read("home/.claude/settings.json")).unwrap();
+    assert_eq!(settings, serde_json::json!({"skillOverrides": {"revisar-textos": "off"}}));
+    // Ya desactivada, no vuelve a salir.
+    openCleanup(&fixture, &mut harness);
+    assert!(harness.query_by_role_and_label(Role::CheckBox, "/revisar-textos · Personal").is_none());
+    harness.get_all_by_role_and_label(Role::Button, "Ver en la lista").next().unwrap().click();
+    harness.run_steps(3);
+    assert!(harness.query_by_role_and_label(Role::Button, "Ver en la lista").is_none());
 }
 
 /// Una favorita con etiquetas y otra skill etiquetada del proyecto.
@@ -551,6 +813,68 @@ fn importShowsRisksBeforeCopying() {
 }
 
 #[test]
+fn backsUpFromTheFileMenu() {
+    let fixture = Fixture::new(Language::Spanish, ThemeChoice::Light);
+    let mut harness = fixture.open(1240.0, 800.0, false);
+    let path = fixture.path("copia.zip");
+    CHOSEN_ZIP.set(Some(path.clone()));
+    click(&mut harness, "Archivo");
+    harness.get_by_label_contains("Guardar copia de mis skills").click();
+    harness.run_steps(3);
+    assert!(harness.query_by_label_contains("Copia de seguridad guardada: 5 skills").is_some());
+    assert!(path.exists());
+}
+
+/// Guarda una copia, pierde todo lo personal y cambia de sitio el proyecto.
+fn loseEverythingAfterBackup(fixture: &Fixture) {
+    markSamples(fixture, ["changelog", "pruebas-e2e"]);
+    let mut harness = fixture.open(1240.0, 800.0, false);
+    CHOSEN_ZIP.set(Some(fixture.path("copia.zip")));
+    click(&mut harness, "Archivo");
+    harness.get_by_label_contains("Guardar copia de mis skills").click();
+    harness.run_steps(3);
+    drop(harness);
+    fs::remove_dir_all(fixture.path("home/.claude")).unwrap();
+    fs::rename(fixture.path("home/proyectos/tienda-web"), fixture.path("home/tienda")).unwrap();
+    let config = Config { language: Language::Spanish, theme: ThemeChoice::Dark, ..Config::default() };
+    config.save(&fixture.path("data")).unwrap();
+}
+
+fn openRestore(harness: &mut Harness<'static, App>) {
+    click(harness, "Archivo");
+    harness.get_by_label_contains("Restaurar copia").click();
+    harness.run_steps(4);
+}
+
+#[test]
+fn restoresABackupWithItsTagsAndProjects() {
+    let fixture = Fixture::new(Language::Spanish, ThemeChoice::Light);
+    let marks = {
+        loseEverythingAfterBackup(&fixture);
+        let mut harness = fixture.open(1240.0, 1200.0, false);
+        openRestore(&mut harness);
+        assert!(harness.query_by_label_contains("No se encuentra este proyecto").is_some());
+        assert!(!fixture.path("home/.claude/skills").exists(), "falta confirmar");
+        CHOSEN_FOLDER.set(Some(fixture.path("home/tienda")));
+        click(&mut harness, "Elegir carpeta...");
+        assert!(harness.query_by_label_contains("No se encuentra este proyecto").is_none());
+        click(&mut harness, "Restaurar");
+        assert!(harness.query_by_label_contains("Copia restaurada: ").is_some());
+        Config::load(&fixture.path("data"))
+    };
+    assert!(fixture.path("home/.claude/skills/changelog/SKILL.md").exists());
+    assert_eq!(marks.projects, [fixture.path("home/tienda")]);
+    assert_eq!(marks.theme, ThemeChoice::Light);
+    assert!(marks.marks.of("personal|skill|changelog").favorite);
+
+    // Una segunda vez no hay nada que reemplazar.
+    let mut harness = fixture.open(1240.0, 1200.0, false);
+    openRestore(&mut harness);
+    assert!(harness.query_by_label("No está").is_none());
+    assert!(harness.query_by_label("Distinta").is_none());
+}
+
+#[test]
 fn exportsFromTheMenu() {
     let fixture = Fixture::new(Language::Spanish, ThemeChoice::Dark);
     let mut harness = fixture.open(1240.0, 2000.0, false);
@@ -579,11 +903,11 @@ fn rendersScreens() {
         let (width, height) = (image.width() - 16, image.height() - 16);
         image::imageops::crop_imm(&image, 8, 8, width, height).to_image().save(folder.join(name)).unwrap();
     };
-    let fixture = Fixture::new(Language::Spanish, ThemeChoice::Dark);
+    let fixture = Fixture::new(Language::Spanish, ThemeChoice::Light);
     fixture.write("home/.claude/settings.json", "{\"skillOverrides\": {\"pruebas-e2e\": \"off\"}}");
     writeUsage(&fixture, ["changelog", "git:ramas"]);
     markSamples(&fixture, ["changelog", "pruebas-e2e"]);
-    let mut harness = fixture.open(1240.0, 1146.0, true);
+    let mut harness = fixture.open(1240.0, 760.0, true);
     harness.set_render_cursor(false);
     harness.get_by_role_and_label(Role::ListItem, "/git:ramas").hover();
     save(&mut harness, "gallery-es.png");
@@ -591,6 +915,8 @@ fn rendersScreens() {
     harness.get_by_role_and_label(Role::Button, "Mover a...");
     save(&mut harness, "menu.png");
     harness.key_press(Key::Escape);
+    harness.run_steps(3);
+    harness.get_all_by_role_and_label(Role::ListItem, "/changelog").next().unwrap().click();
     harness.run_steps(3);
     harness.get_all_by_role_and_label(Role::Button, "Nombre repetido").next().unwrap().click();
     save(&mut harness, "conflicts.png");
@@ -606,6 +932,10 @@ fn rendersScreens() {
     click(&mut harness, "Cancelar");
     click(&mut harness, "Ajustes");
     save(&mut harness, "settings.png");
+    harness.get_by_role_and_label(Role::RadioButton, "Oscuro").click();
+    save(&mut harness, "settings-dark.png");
+    harness.get_by_role_and_label(Role::RadioButton, "Claro").click();
+    harness.run_steps(3);
     click(&mut harness, "Cerrar");
     openMenu(&mut harness, "/git:ramas");
     click(&mut harness, "Etiquetas...");
@@ -623,6 +953,8 @@ fn rendersScreens() {
     click(&mut harness, "Importar");
     // El diálogo se recoloca al abrirse; si no, la pulsación cae fuera de la fila.
     harness.run_steps(4);
+    harness.get_by_role_and_label(Role::Button, "scripts/publicar.ps1").scroll_to_me();
+    harness.run_steps(12);
     click(&mut harness, "scripts/publicar.ps1");
     assert!(hasText(&harness, "npm run build\n"));
     save(&mut harness, "import.png");
@@ -645,6 +977,35 @@ fn rendersScreens() {
     click(&mut harness, "Guardar");
     openTab(&mut harness, "Historial");
     save(&mut harness, "history.png");
+    openTab(&mut harness, "Versiones");
+    typeInto(&mut harness, Role::TextInput, "Con ejemplos");
+    click(&mut harness, "Guardar versión");
+    save(&mut harness, "versions.png");
+
+    let licenses = Fixture::new(Language::Spanish, ThemeChoice::Light);
+    let mut harness = licenses.open(1240.0, 760.0, true);
+    click(&mut harness, "Ayuda");
+    harness.get_by_label_contains("Licencias").click();
+    harness.run_steps(3);
+    save(&mut harness, "licenses.png");
+
+    let unused = Fixture::new(Language::Spanish, ThemeChoice::Light);
+    writeUsage(&unused, ["changelog", "git:ramas"]);
+    let mut harness = unused.open(1240.0, 760.0, true);
+    openCleanup(&unused, &mut harness);
+    save(&mut harness, "cleanup.png");
+    let mut harness = unused.open(620.0, 480.0, true);
+    openCleanup(&unused, &mut harness);
+    save(&mut harness, "cleanup-narrow.png");
+
+    let lost = Fixture::new(Language::Spanish, ThemeChoice::Light);
+    loseEverythingAfterBackup(&lost);
+    let mut harness = lost.open(1240.0, 760.0, true);
+    openRestore(&mut harness);
+    save(&mut harness, "restore.png");
+    let mut harness = lost.open(620.0, 480.0, true);
+    openRestore(&mut harness);
+    save(&mut harness, "restore-narrow.png");
 
     let small = Fixture::new(Language::Spanish, ThemeChoice::Dark);
     writeRiskyZip(&small);
@@ -654,14 +1015,17 @@ fn rendersScreens() {
     click(&mut harness, "Cancelar");
     click(&mut harness, "Añadir skill");
     save(&mut harness, "add-narrow.png");
+    click(&mut harness, "Cancelar");
+    click(&mut harness, "Ajustes");
+    save(&mut harness, "settings-narrow.png");
 
-    let light = Fixture::new(Language::English, ThemeChoice::Light);
-    save(&mut light.open(1240.0, 1146.0, true), "gallery-light.png");
-    save(&mut light.open(620.0, 900.0, true), "narrow.png");
-    let english = Fixture::with(Language::English, ThemeChoice::Dark, demo::ENGLISH);
+    let dark = Fixture::new(Language::English, ThemeChoice::Dark);
+    save(&mut dark.open(1240.0, 760.0, true), "gallery-dark.png");
+    save(&mut dark.open(620.0, 900.0, true), "narrow.png");
+    let english = Fixture::with(Language::English, ThemeChoice::Light, demo::ENGLISH);
     writeUsage(&english, ["changelog", "git:branches"]);
     markSamples(&english, ["changelog", "e2e-tests"]);
-    let mut harness = english.open(1240.0, 1146.0, true);
+    let mut harness = english.open(1240.0, 760.0, true);
     harness.set_render_cursor(false);
     harness.get_by_role_and_label(Role::ListItem, "/changelog").hover();
     save(&mut harness, "gallery-en.png");

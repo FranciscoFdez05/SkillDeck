@@ -11,6 +11,8 @@ pub struct System {
     pub pickFolder: fn() -> Option<PathBuf>,
     /// `.md`, `.txt` o `.zip`.
     pub pickSkill: fn() -> Option<PathBuf>,
+    /// Copia de todas las skills.
+    pub pickZip: fn() -> Option<PathBuf>,
     /// Recibe el nombre propuesto.
     pub saveZip: fn(&str) -> Option<PathBuf>,
     pub findClaude: fn() -> Option<PathBuf>,
@@ -25,6 +27,7 @@ impl System {
             pickSkill: || {
                 rfd::FileDialog::new().add_filter("MD, TXT, ZIP", &["md", "txt", "zip"]).pick_file()
             },
+            pickZip: || rfd::FileDialog::new().add_filter("ZIP", &["zip"]).pick_file(),
             saveZip: |name| {
                 rfd::FileDialog::new().add_filter("ZIP", &["zip"]).set_file_name(name).save_file()
             },

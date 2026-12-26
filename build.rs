@@ -6,7 +6,7 @@ fn main() {
         resource
             .set_icon("assets/logo.ico")
             .set("ProductName", "SkillDeck")
-            .set("FileDescription", "SkillDeck")
+            .set("FileDescription", &std::env::var("CARGO_PKG_DESCRIPTION").unwrap_or_default())
             .set("CompanyName", "FranciscoFdez05")
             .set("LegalCopyright", "© 2026 FranciscoFdez05");
         resource.compile().expect("no se pudo incluir el icono en el ejecutable");

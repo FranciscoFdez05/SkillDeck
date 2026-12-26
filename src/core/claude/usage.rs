@@ -4,10 +4,14 @@
 //! entiende, el resultado es `UsageData::Unknown`: nunca una cifra aproximada.
 //! Claude Code borra los registros antiguos, así que lo ya leído se guarda en
 //! la carpeta de SkillDeck.
+//!
+//! Los tokens salen de `attributionSkill`: Claude Code marca con ella cada
+//! respuesta que da con la skill activa, hasta el siguiente mensaje del usuario.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::{BufRead, BufReader};
+use std::ops::AddAssign;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -20,8 +24,66 @@ use crate::core::skill::{Kind, Origin, Skill};
 use crate::core::storage::files;
 
 /// Cambia cuando cambia la forma de leer los registros, para releerlos.
-const STORE_VERSION: u32 = 1;
+const STORE_VERSION: u32 = 2;
 const MAX_DEPTH: usize = 6;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Tokens {
+    /// Texto nuevo que Claude lee, se guarde en la caché o no.
+    pub input: u64,
+    /// Conversación ya leída antes, que se vuelve a leer de la caché.
+    pub cached: u64,
+    pub output: u64,
+}
+
+impl Tokens {
+    pub fn total(self) -> u64 {
+        self.input + self.cached + self.output
+    }
+
+    fn read(usage: &Value) -> Option<Self> {
+        let field = |name: &str| usage[name].as_u64();
+        Some(Self {
+            input: field("input_tokens")?.checked_add(field("cache_creation_input_tokens")?)?,
+            cached: field("cache_read_input_tokens")?,
+            output: field("output_tokens")?,
+        })
+    }
+}
+
+impl AddAssign for Tokens {
+    fn add_assign(&mut self, other: Self) {
+        self.input += other.input;
+        self.cached += other.cached;
+        self.output += other.output;
+    }
+}
+
+/// Lo que ha gastado una skill en los usos que se pudieron medir.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Cost {
+    pub tokens: Tokens,
+    /// Usos medidos, al menos uno.
+    pub measured: usize,
+}
+
+impl Cost {
+    /// `None` si no se pudo medir ningún uso.
+    pub fn of<'a>(uses: impl IntoIterator<Item = &'a Use>) -> Option<Self> {
+        let mut cost = Self { tokens: Tokens::default(), measured: 0 };
+        for tokens in uses.into_iter().filter_map(Use::tokens) {
+            cost.tokens += tokens;
+            cost.measured += 1;
+        }
+        (cost.measured > 0).then_some(cost)
+    }
+
+    pub fn average(&self) -> u64 {
+        let measured = self.measured as u64;
+        (self.tokens.total() + measured / 2) / measured
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -35,9 +97,22 @@ pub struct Use {
     /// La lanzó Claude por su cuenta; si no, se escribió el comando.
     pub byClaude: bool,
     cwd: PathBuf,
+    /// Tokens de cada respuesta, por su identificador: un registro repite la
+    /// misma cifra en cada parte de una respuesta. `None` si no se entienden.
+    #[serde(default)]
+    replies: BTreeMap<String, Option<Tokens>>,
 }
 
 impl Use {
+    /// Gasto de este uso, o `None` si el registro no lo dice.
+    pub fn tokens(&self) -> Option<Tokens> {
+        let mut sum = Tokens::default();
+        for tokens in self.replies.values() {
+            sum += (*tokens)?;
+        }
+        (!self.replies.is_empty()).then_some(sum)
+    }
+
     pub fn time(&self) -> SystemTime {
         UNIX_EPOCH + Duration::from_millis(self.at)
     }
@@ -88,10 +163,14 @@ fn storeFile(dataDir: &Path) -> PathBuf {
 
 /// Lee los registros nuevos o cambiados y los une a lo ya guardado.
 pub fn load(claudeDir: &Path, dataDir: &Path) -> UsageData {
-    let stored = fs::read(storeFile(dataDir)).ok();
-    let mut store: Store = stored.and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
+    let mut store = readStore(dataDir);
     if store.version != STORE_VERSION {
-        store = Store { version: STORE_VERSION, ..Store::default() };
+        store.version = STORE_VERSION;
+        // Se vuelven a leer los que siguen en el disco. De los que Claude Code ya
+        // borró se conserva lo que se sabía.
+        for record in store.logs.values_mut() {
+            (record.size, record.modified) = (0, 0);
+        }
     }
     let mut logs = Vec::new();
     findLogs(&claudeDir.join("projects"), 0, &mut logs);
@@ -122,6 +201,25 @@ pub fn load(claudeDir: &Path, dataDir: &Path) -> UsageData {
     if !understood { UsageData::Unknown } else { summarize(store) }
 }
 
+/// Un recuento dañado o de otra versión se aparta antes de escribir encima: lo
+/// que Claude Code ya borró no se puede volver a leer.
+fn readStore(dataDir: &Path) -> Store {
+    let path = storeFile(dataDir);
+    let Ok(bytes) = fs::read(&path) else { return Store::default() };
+    match serde_json::from_slice::<Store>(&bytes) {
+        Ok(store) => {
+            if store.version != STORE_VERSION {
+                let _ = fs::copy(&path, path.with_extension(format!("v{}.json", store.version)));
+            }
+            store
+        }
+        Err(_) => {
+            let _ = fs::rename(&path, path.with_extension("json.bad"));
+            Store::default()
+        }
+    }
+}
+
 fn save(store: &Store, dataDir: &Path) -> CoreResult<()> {
     let path = storeFile(dataDir);
     let json = serde_json::to_vec(store).map_err(|e| CoreError::io(&path, e))?;
@@ -132,10 +230,18 @@ fn summarize(store: Store) -> UsageData {
     let Some(first) = store.logs.values().filter_map(|record| record.firstAt).min() else {
         return UsageData::Unknown;
     };
-    let mut seen = HashSet::new();
-    let mut uses: Vec<Use> = store.logs.into_values().flat_map(|record| record.uses).collect();
+    let mut known: HashMap<String, Use> = HashMap::new();
+    for mut used in store.logs.into_values().flat_map(|record| record.uses) {
+        match known.get_mut(&used.id) {
+            // Cada copia de una sesión puede tener respuestas que le faltan a la otra.
+            Some(same) => same.replies.append(&mut used.replies),
+            None => {
+                known.insert(used.id.clone(), used);
+            }
+        }
+    }
+    let mut uses: Vec<Use> = known.into_values().collect();
     uses.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.id.cmp(&b.id)));
-    uses.retain(|used| seen.insert(used.id.clone()));
     UsageData::Known(Usage { uses, since: Some(UNIX_EPOCH + Duration::from_millis(first)) })
 }
 
@@ -164,6 +270,7 @@ fn readLog(path: &Path) -> std::io::Result<LogRecord> {
     // Solo se interpretan las líneas que pueden interesar: los registros son grandes.
     let toolCall = memmem::Finder::new("\"Skill\"");
     let typed = memmem::Finder::new("<command-name>");
+    let attributed = memmem::Finder::new("\"attributionSkill\"");
     let failure = memmem::Finder::new("\"is_error\":true");
     let mut record = LogRecord::default();
     let mut candidates: Vec<Candidate> = Vec::new();
@@ -175,7 +282,8 @@ fn readLog(path: &Path) -> std::io::Result<LogRecord> {
         }
         let interesting = toolCall.find(&line).is_some()
             || typed.find(&line).is_some()
-            || (!candidates.is_empty() && failure.find(&line).is_some());
+            || (!candidates.is_empty()
+                && (failure.find(&line).is_some() || attributed.find(&line).is_some()));
         if !interesting && record.firstAt.is_some() {
             continue;
         }
@@ -205,10 +313,18 @@ fn readEntry(entry: &Value, record: &mut LogRecord, candidates: &mut Vec<Candida
     }
     let build = |id: &str, name: &str, byClaude| {
         let cwd = PathBuf::from(entry["cwd"].as_str().unwrap_or_default());
-        Some(Use { id: id.to_owned(), name: name.trim_start_matches('/').to_owned(), at: at?, byClaude, cwd })
+        Some(Use {
+            id: id.to_owned(),
+            name: name.trim_start_matches('/').to_owned(),
+            at: at?,
+            byClaude,
+            cwd,
+            replies: BTreeMap::new(),
+        })
     };
     let blocks = content.as_array().map(Vec::as_slice).unwrap_or_default();
     if byAssistant {
+        addReply(entry, candidates);
         for block in blocks.iter().filter(|block| block["type"] == "tool_use" && block["name"] == "Skill") {
             let id = block["id"].as_str().unwrap_or_default();
             let name = block["input"]["skill"].as_str().map(str::trim).filter(|name| !name.is_empty());
@@ -230,6 +346,19 @@ fn readEntry(entry: &Value, record: &mut LogRecord, candidates: &mut Vec<Candida
         let id = format!("{} /{name}", entry["timestamp"].as_str().unwrap_or_default());
         let used = build(&id, name, false);
         candidates.push(Candidate { id, used });
+    }
+}
+
+/// Suma la respuesta al último uso de la skill que Claude Code dice que estaba activa.
+fn addReply(entry: &Value, candidates: &mut [Candidate]) {
+    let Some(name) = entry["attributionSkill"].as_str() else { return };
+    let Some(id) = entry["message"]["id"].as_str() else { return };
+    let name = name.trim_start_matches('/');
+    let withPlugin = entry["attributionPlugin"].as_str().map(|plugin| format!("{plugin}:{name}"));
+    let isSame = |used: &&mut Use| used.name == name || withPlugin.as_ref() == Some(&used.name);
+    let mut uses = candidates.iter_mut().rev().filter_map(|candidate| candidate.used.as_mut());
+    if let Some(used) = uses.find(isSame) {
+        used.replies.insert(id.to_owned(), Tokens::read(&entry["message"]["usage"]));
     }
 }
 

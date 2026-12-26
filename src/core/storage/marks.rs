@@ -32,6 +32,16 @@ impl Marks {
         self.change(id, |mark| mark.tags = tags);
     }
 
+    /// Añade las marcas de una copia sin quitar las que ya hay.
+    pub fn merge(&mut self, id: &str, saved: &Mark) {
+        let known: BTreeSet<String> = self.0.values().flat_map(|mark| mark.tags.clone()).collect();
+        self.change(id, |mark| {
+            mark.favorite |= saved.favorite;
+            let clean = |tag: &String| cleanTag(tag, known.iter().map(String::as_str));
+            mark.tags.extend(saved.tags.iter().filter_map(clean));
+        });
+    }
+
     /// Lleva las marcas a otro identificador, o las quita si no hay ninguno.
     pub fn carry(&mut self, old: &str, new: Option<&str>) {
         if let (Some(mark), Some(new)) = (self.0.remove(old), new) {
@@ -81,6 +91,18 @@ mod tests {
         assert_eq!(serde_json::from_str::<Marks>(&json).unwrap(), marks);
         marks.carry("c", None);
         assert_eq!(marks, Marks::default());
+    }
+
+    #[test]
+    fn mergesWithoutLosingAnything() {
+        let mut marks = Marks::default();
+        marks.toggleFavorite("a");
+        marks.setTags("a", ["web".to_owned()].into());
+        let saved = Mark { favorite: false, tags: ["WEB", "  ", "css"].map(str::to_owned).into() };
+        marks.merge("a", &saved);
+        assert_eq!(marks.of("a"), Mark { favorite: true, tags: ["css", "web"].map(str::to_owned).into() });
+        marks.merge("b", &Mark::default());
+        assert_eq!(marks.0.len(), 1);
     }
 
     #[test]

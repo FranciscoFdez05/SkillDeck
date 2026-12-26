@@ -48,10 +48,10 @@ impl Workspace {
             found.push((relative, size));
         }
         if total > MAX_BYTES {
-            return Err(PackageProblem::TooBig.into());
+            return Err(PackageProblem::TooBig(MAX_BYTES).into());
         }
         if found.len() > MAX_FILES {
-            return Err(PackageProblem::TooManyFiles.into());
+            return Err(PackageProblem::TooManyFiles(MAX_FILES).into());
         }
         Ok(found)
     }

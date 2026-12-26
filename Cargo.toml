@@ -1,6 +1,6 @@
 [package]
 name = "SkillDeck"
-version = "0.1.0"
+version = "0.8.0"
 edition = "2024"
 rust-version = "1.95"
 authors = ["FranciscoFdez05"]
@@ -26,6 +26,10 @@ path = "src/lib.rs"
 [[bin]]
 name = "SkillDeck"
 path = "src/main.rs"
+
+[features]
+# Guarda los datos junto al ejecutable. Solo para la versión portable.
+portable = []
 
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["clock"] }

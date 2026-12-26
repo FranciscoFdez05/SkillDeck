@@ -9,19 +9,27 @@ use crate::core::skill::precedence::Outcome;
 use crate::core::storage::config::Config;
 use crate::core::storage::files::displayPath;
 use crate::core::workspace::Level;
-use crate::ui::components::controls::{ButtonStyle, smallButton};
+use crate::ui::components::controls::{ButtonStyle, button};
 use crate::ui::context::ViewContext;
 use crate::ui::i18n::{conflictText, originLabel};
 use crate::ui::theme::bold;
 
 mod add_dialogs;
+mod cleanup_dialog;
 mod editor_dialogs;
 mod form;
+mod restore_dialog;
 mod settings;
 mod share_dialogs;
 mod types;
 
-pub use types::{AddForm, Dialog, DialogAction, ImportForm, Leave, NameChange, TagsForm, UsageDetail};
+pub use types::{
+    AddForm, CleanupForm, Dialog, DialogAction, ImportForm, Leave, NameChange, RestoreForm, TagsForm,
+    UsageDetail,
+};
+
+/// Margen interior de los diálogos.
+const DIALOG_MARGIN: i8 = 12;
 
 pub struct DialogView<'a> {
     pub context: ViewContext<'a>,
@@ -43,7 +51,11 @@ fn destinations(config: &Config, skill: &Skill) -> Vec<Level> {
 impl DialogView<'_> {
     pub fn show(&self, ctx: &egui::Context, dialog: &mut Dialog) -> Option<DialogAction> {
         let width = match dialog {
-            Dialog::Add(_) | Dialog::Import(_) => 620.0,
+            Dialog::Add(_)
+            | Dialog::Import(_)
+            | Dialog::RestoreBackup(_)
+            | Dialog::Cleanup(_)
+            | Dialog::Licenses => 620.0,
             Dialog::Settings | Dialog::Conflicts { .. } | Dialog::Export { .. } => 480.0,
             _ => 400.0,
         };
@@ -51,16 +63,12 @@ impl DialogView<'_> {
         let modal = Modal::new(Id::unique("dialog"))
             .frame(
                 egui::Frame::popup(&ctx.global_style())
-                    .inner_margin(18.0)
-                    .corner_radius(16)
-                    .fill(self.context.palette.card),
+                    .inner_margin(DIALOG_MARGIN)
+                    .corner_radius(8)
+                    .fill(self.context.palette.background),
             )
             .show(ctx, |ui| {
                 ui.set_width(f32::min(width, maxWidth));
-                let spacing = ui.spacing_mut();
-                spacing.item_spacing.y = 6.0;
-                spacing.button_padding = egui::vec2(10.0, 4.0);
-                spacing.interact_size.y = 28.0;
                 self.content(ui, dialog)
             });
         // Lo escrito no se pierde por pulsar fuera sin querer.
@@ -90,7 +98,7 @@ impl DialogView<'_> {
                 let (title, confirm) =
                     if *moving { (texts.moveTo, texts.move_) } else { (texts.copyTo, texts.copy) };
                 self.title(ui, title);
-                ui.label(RichText::new(&skill.name).font(bold(16.0)));
+                ui.label(RichText::new(&skill.name).font(bold(13.0)));
                 let options = destinations(self.config, skill);
                 if options.is_empty() {
                     ui.label(texts.noDestinations);
@@ -109,7 +117,7 @@ impl DialogView<'_> {
             }
             Dialog::Delete { skill } => {
                 self.title(ui, texts.deleteQuestion);
-                ui.label(RichText::new(&skill.name).font(bold(16.0)));
+                ui.label(RichText::new(&skill.name).font(bold(13.0)));
                 self.hint(ui, &displayPath(skill.target(), self.context.home));
                 ui.label(texts.deleteDetail);
                 self.showError(ui);
@@ -155,7 +163,7 @@ impl DialogView<'_> {
                         (texts.replace, ButtonStyle::Danger, DialogAction::ReplaceOnDisk),
                         (texts.cancel, ButtonStyle::Outline, DialogAction::Close),
                     ] {
-                        if smallButton(ui, self.context.palette, label, style).clicked() {
+                        if button(ui, self.context.palette, label, style).clicked() {
                             action = Some(value);
                         }
                     }
@@ -165,16 +173,20 @@ impl DialogView<'_> {
             Dialog::Assistant { wishes } => self.assistant(ui, wishes),
             Dialog::Restore => self.restore(ui),
             Dialog::Import(form) => self.import(ui, form),
+            Dialog::RestoreBackup(form) => self.restoreBackup(ui, form),
+            Dialog::Cleanup(form) => self.cleanup(ui, form),
             Dialog::Export { skill, files } => self.export(ui, skill, files),
             Dialog::Tags(form) => self.tags(ui, form),
             Dialog::Usage { skill, detail } => self.usage(ui, skill, detail),
             Dialog::Settings => self.settings(ui),
+            Dialog::About => self.about(ui),
+            Dialog::Licenses => self.licenses(ui),
         }
     }
 
     fn conflictRow(&self, ui: &mut Ui, skill: &Skill) {
         let origin = originLabel(self.context.texts, &skill.origin);
-        ui.label(RichText::new(format!("{} · {origin}", skill.command)).font(bold(15.5)));
+        ui.label(RichText::new(format!("{} · {origin}", skill.command)).font(bold(13.0)));
         self.hint(ui, &displayPath(&skill.file, self.context.home));
     }
 }

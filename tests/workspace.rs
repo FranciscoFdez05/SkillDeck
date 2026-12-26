@@ -10,8 +10,8 @@ use skilldeck::core::skill::precedence::{Outcome, Rule, findConflicts};
 use skilldeck::core::skill::templates::Template;
 use skilldeck::core::skill::{Kind, Origin, Skill};
 use skilldeck::core::storage::backup;
-use skilldeck::core::storage::config::Language;
-use skilldeck::core::workspace::{Level, Workspace, versionText};
+use skilldeck::core::storage::config::{Config, Language, ThemeChoice};
+use skilldeck::core::workspace::{ItemState, Level, Workspace, readBackup, versionText};
 use tempfile::TempDir;
 
 /// Papelera falsa: aparta el elemento a una carpeta hermana.
@@ -316,6 +316,30 @@ fn historySurvivesRenamesAndRestores() {
 }
 
 #[test]
+fn versionsKeepTheirNumberAfterRenamingAndMoving() {
+    let fixture = Fixture::new();
+    fixture.write("home/.claude/skills/a/SKILL.md", "uno");
+    let skill = fixture.find("a");
+    assert!(fixture.workspace.latestVersion(&skill).is_none());
+    fixture.workspace.saveVersion(&skill, "  primera ").unwrap();
+    fixture.workspace.rename(&skill, "b", &[]).unwrap();
+    fixture.workspace.moveTo(&fixture.find("b"), &fixture.projectLevel(), &[]).unwrap();
+    let moved = fixture.find("b");
+    fixture.workspace.saveText(&moved, "uno", "dos", false).unwrap();
+    fixture.workspace.saveVersion(&moved, "").unwrap();
+
+    let labels: Vec<_> = fixture
+        .workspace
+        .history(&moved)
+        .into_iter()
+        .filter_map(|version| version.info.label)
+        .map(|label| (label.number, label.note))
+        .collect();
+    assert_eq!(labels, [(2, String::new()), (1, "primera".to_owned())]);
+    assert_eq!(versionText(&moved, &fixture.workspace.latestVersion(&moved).unwrap()).unwrap(), "dos");
+}
+
+#[test]
 fn commandsHaveHistoryToo() {
     let fixture = Fixture::new();
     fixture.write("home/.claude/commands/sub/x.md", "uno");
@@ -370,7 +394,7 @@ fn replacesOnlyWhenAskedAndKeepsABackup() {
     };
     assert!(matches!(import(false), Err(CoreError::AlreadyExists(_))));
     let old = fixture.find("notas");
-    assert_eq!((old.preview[0].as_str(), fixture.backups(old.target())), ("vieja", 0));
+    assert_eq!((old.lines[0].as_str(), fixture.backups(old.target())), ("vieja", 0));
     let file = import(true).unwrap();
     let expected = "---\nname: notas\ndescription: Ordena las notas.\n---\n\n# Notas\n\nOrdena las notas.\n";
     assert_eq!(fs::read_to_string(&file).unwrap(), expected);
@@ -411,4 +435,154 @@ fn exportsCommandsAsSkills() {
     let package = package::read(&zip).unwrap();
     assert_eq!((package.name.as_str(), package.files.len()), ("ramas", 1));
     assert_eq!(package.files[0].text(), Some("Lista las ramas.\n"));
+}
+
+#[test]
+fn backsUpEveryOwnSkillAndNothingElse() {
+    let fixture = Fixture::new();
+    fixture.write("home/.claude/skills/uno/SKILL.md", "uno");
+    fixture.write("home/.claude/skills/uno/scripts/a.py", "print(1)");
+    fixture.write("home/.claude/commands/git/ramas.md", "ramas");
+    fixture.write("proyecto/.claude/skills/uno/SKILL.md", "del proyecto");
+    fixture.write("otro/proyecto/.claude/skills/uno/SKILL.md", "del otro");
+    fixture.write("home/.claude/skills/synced/x/mia/SKILL.md", "subida");
+    fixture.write("home/.claude/skills/synced/x/pdf/SKILL.md", "de Anthropic");
+    let manifest =
+        r#"{"skills": [{"name": "mia", "source": "user"}, {"name": "pdf", "source": "anthropic"}]}"#;
+    fixture.write("home/.claude/skills/synced/x/manifest.json", manifest);
+    let projects = vec![fixture.project.clone(), fixture.root.path().join("otro/proyecto")];
+    let skills = scan(&Locations { claudeDir: fixture.workspace.claudeDir.clone(), projects }).skills;
+
+    let destination = fixture.write("copia.zip", "copia anterior");
+    assert_eq!(fixture.workspace.backupAll(&skills, &Config::default(), &destination).unwrap(), 5);
+    let mut archive = zip::ZipArchive::new(fs::File::open(&destination).unwrap()).unwrap();
+    let mut found = Vec::new();
+    for index in 0..archive.len() {
+        let mut file = archive.by_index(index).unwrap();
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut file, &mut text).unwrap();
+        found.push((file.name().unwrap().into_owned(), text));
+    }
+    found.retain(|(path, _)| path != "skilldeck.json");
+    found.sort();
+    let expected = [
+        ("claude.ai/x/mia/SKILL.md", "subida"),
+        ("personal/.claude/commands/git/ramas.md", "ramas"),
+        ("personal/.claude/skills/uno/SKILL.md", "uno"),
+        ("personal/.claude/skills/uno/scripts/a.py", "print(1)"),
+        ("projects/proyecto-2/.claude/skills/uno/SKILL.md", "del otro"),
+        ("projects/proyecto/.claude/skills/uno/SKILL.md", "del proyecto"),
+    ];
+    assert_eq!(found, expected.map(|(path, text)| (path.to_owned(), text.to_owned())));
+}
+
+#[test]
+fn failedBackupKeepsThePreviousOne() {
+    let fixture = Fixture::new();
+    fixture.write("home/.claude/skills/uno/SKILL.md", "uno");
+    let skills = fixture.scan().skills;
+    fs::remove_dir_all(&skills[0].folder).unwrap();
+    let destination = fixture.write("copias/copia.zip", "copia anterior");
+    assert!(fixture.workspace.backupAll(&skills, &Config::default(), &destination).is_err());
+    assert_eq!(fs::read_to_string(&destination).unwrap(), "copia anterior");
+    assert_eq!(fs::read_dir(destination.parent().unwrap()).unwrap().count(), 1, "sin restos");
+}
+
+#[cfg(windows)]
+#[test]
+fn backupReportsOmittedLinks() {
+    let fixture = Fixture::new();
+    fixture.write("home/.claude/skills/uno/SKILL.md", "uno");
+    let outside = fixture.write("fuera/x.txt", "ajeno");
+    let skill = fixture.find("uno");
+    let made = std::process::Command::new("cmd")
+        .args(["/c", "mklink", "/J"])
+        .args(
+            [skill.folder.join("enlace"), outside.parent().unwrap().into()]
+                .map(|p| p.display().to_string().replace('/', "\\")),
+        )
+        .output()
+        .unwrap();
+    assert!(made.status.success());
+    let destination = fixture.root.path().join("copia.zip");
+    let result = fixture.workspace.backupAll(&[skill], &Config::default(), &destination);
+    assert!(matches!(result, Err(CoreError::Partial(_))));
+    let archive = zip::ZipArchive::new(fs::File::open(&destination).unwrap()).unwrap();
+    assert_eq!(archive.len(), 2, "la skill y los datos de SkillDeck");
+}
+
+#[test]
+fn restoresTheWholeBackup() {
+    let fixture = Fixture::new();
+    fixture.write("home/.claude/skills/Mi_Skill/SKILL.md", "uno");
+    fixture.write("home/.claude/skills/Mi_Skill/scripts/a.py", "print(1)");
+    fixture.write("home/.claude/commands/git/ramas.md", "ramas");
+    fixture.write("proyecto/.claude/skills/uno/SKILL.md", "del proyecto");
+    fixture.workspace.setEnabled(&fixture.find("Mi_Skill"), false).unwrap();
+    let mut config =
+        Config { theme: ThemeChoice::Dark, projects: vec![fixture.project.clone()], ..Config::default() };
+    config.marks.setTags(&fixture.find("uno").id(), ["web".to_owned()].into());
+    let zip = fixture.root.path().join("copia.zip");
+    fixture.workspace.backupAll(&fixture.scan().skills, &config, &zip).unwrap();
+
+    let backup = readBackup(&zip).unwrap();
+    assert!(backup.hasDetails && backup.ignored.is_empty());
+    assert_eq!(backup.settings.as_ref().unwrap().theme, ThemeChoice::Dark);
+    let keys: Vec<&str> = backup.items.iter().map(|item| item.key.as_str()).collect();
+    assert_eq!(keys, ["git:ramas", "Mi_Skill", "uno"]);
+    assert!(backup.items[2].saved.mark.tags.contains("web"));
+    assert_eq!(backup.findProjects(&[])["proyecto"], fixture.project);
+    let levels = [Level::Personal, Level::Personal, fixture.projectLevel()];
+    let states = || -> Vec<ItemState> {
+        let pairs = backup.items.iter().zip(&levels);
+        pairs.map(|(item, level)| fixture.workspace.backupItemState(item, level)).collect()
+    };
+    assert_eq!(states(), [ItemState::Same; 3]);
+
+    fs::remove_dir_all(&fixture.workspace.claudeDir).unwrap();
+    let extra = fixture.write("proyecto/.claude/skills/uno/nuevo.md", "añadido después");
+    assert_eq!(states(), [ItemState::Missing, ItemState::Missing, ItemState::Different]);
+    let refused = fixture.workspace.restoreItem(&backup.items[2], &levels[2], false);
+    assert!(matches!(refused, Err(CoreError::AlreadyExists(_))));
+    for ((item, level), state) in backup.items.iter().zip(&levels).zip(states()) {
+        fixture.workspace.restoreItem(item, level, state == ItemState::Different).unwrap();
+    }
+    assert_eq!(states(), [ItemState::Same; 3]);
+    assert!(!extra.exists());
+    assert_eq!(fixture.backups(&fixture.find("uno").folder), 1);
+    assert!(!fixture.find("Mi_Skill").enabled, "sigue desactivada");
+    assert!(fixture.find("git:ramas").enabled);
+
+    fs::remove_dir_all(&fixture.project).unwrap();
+    assert!(backup.findProjects(&[]).is_empty());
+    let moved = fixture.root.path().join("otro/Proyecto");
+    fs::create_dir_all(&moved).unwrap();
+    assert_eq!(backup.findProjects(std::slice::from_ref(&moved))["proyecto"], moved);
+}
+
+#[test]
+fn readsOldBackupsAndRejectsOtherFiles() {
+    let fixture = Fixture::new();
+    let write = |files: &[(&str, &str)]| {
+        let files: Vec<(PathBuf, Vec<u8>)> =
+            files.iter().map(|(path, text)| (path.into(), text.as_bytes().to_vec())).collect();
+        let path = fixture.root.path().join("copia.zip");
+        // `build` lo mete todo en una carpeta, que aquí es la primera de la copia.
+        fs::write(&path, package::build("personal", &files).unwrap()).unwrap();
+        readBackup(&path)
+    };
+    let old = write(&[
+        (".claude/skills/uno/SKILL.md", "---\nallowed-tools: Bash\n---\n"),
+        (".claude/skills/rota/x.md", "x"),
+        (".claude/settings.json", "{}"),
+    ])
+    .unwrap();
+    assert!(!old.hasDetails && old.settings.is_none());
+    assert_eq!(old.items.len(), 1);
+    assert_eq!(old.items[0].risks[0].path, "personal/.claude/skills/uno/SKILL.md");
+    assert_eq!(old.ignored, ["personal/.claude/settings.json", "personal/.claude/skills/rota"]);
+    let other = write(&[("SKILL.md", "Hola")]);
+    assert!(matches!(other, Err(CoreError::Package(package::PackageProblem::NotBackup))));
+    let unsafePath = write(&[("../../.claude/skills/uno/SKILL.md", "Hola")]);
+    assert!(matches!(unsafePath, Err(CoreError::Package(package::PackageProblem::UnsafePath(_)))));
 }

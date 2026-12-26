@@ -38,6 +38,16 @@ impl SkillDeckApp {
                 editor.history = Some(self.workspace.history(&editor.skill));
                 ui.ctx().request_repaint();
             }
+            EditorAction::SaveVersion => {
+                match self.workspace.saveVersion(&editor.skill, &editor.versionNote) {
+                    Ok(()) => {
+                        editor.versionNote.clear();
+                        editor.history = None;
+                        self.notify(self.texts().versionSaved);
+                    }
+                    Err(error) => self.notifyError(&error),
+                }
+            }
             EditorAction::CompareVersion(index) => {
                 if let Err(error) = self.compareVersion(index) {
                     self.notifyError(&error);
@@ -112,8 +122,9 @@ impl SkillDeckApp {
             return Ok(());
         };
         self.workspace.restore(&editor.skill, version)?;
+        let tab = if version.number().is_some() { Tab::Versions } else { Tab::History };
         *editor = Editor::open(editor.skill.clone())?;
-        editor.showTab(Tab::History);
+        editor.showTab(tab);
         Ok(())
     }
 

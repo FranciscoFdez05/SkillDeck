@@ -20,6 +20,16 @@ pub enum Origin {
     Plugin(String),
 }
 
+/// De quién es la skill, sin importar dónde esté guardada.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Group {
+    /// Personales, de proyectos y las que el usuario subió a claude.ai.
+    Own,
+    /// Las que Anthropic incluye con Claude.
+    Claude,
+    Plugin,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Skill,
@@ -43,25 +53,41 @@ pub struct Skill {
     pub modified: Option<SystemTime>,
     pub enabled: bool,
     pub linked: bool,
+    /// Viene de Anthropic, no del usuario.
+    pub fromAnthropic: bool,
     pub invalidFrontmatter: bool,
-    pub preview: Vec<String>,
+    /// Contenido completo del archivo.
+    pub lines: Vec<String>,
+}
+
+/// Identificador de una skill aunque todavía no esté en el disco.
+pub fn skillId(origin: &Origin, kind: Kind, key: &str) -> String {
+    let origin = match origin {
+        Origin::Personal => "personal".to_owned(),
+        Origin::Project(root) => format!("project:{}", root.display()),
+        Origin::Synced => "synced".to_owned(),
+        Origin::Plugin(name) => format!("plugin:{name}"),
+    };
+    let kind = match kind {
+        Kind::Skill => "skill",
+        Kind::Command => "command",
+    };
+    format!("{origin}|{kind}|{key}")
 }
 
 impl Skill {
     /// Identifica la skill entre lecturas del disco. No usa la ruta porque la de
     /// los plugins cambia con cada versión.
     pub fn id(&self) -> String {
-        let origin = match &self.origin {
-            Origin::Personal => "personal".to_owned(),
-            Origin::Project(root) => format!("project:{}", root.display()),
-            Origin::Synced => "synced".to_owned(),
-            Origin::Plugin(name) => format!("plugin:{name}"),
-        };
-        let kind = match self.kind {
-            Kind::Skill => "skill",
-            Kind::Command => "command",
-        };
-        format!("{origin}|{kind}|{}", self.key)
+        skillId(&self.origin, self.kind, &self.key)
+    }
+
+    pub fn group(&self) -> Group {
+        match self.origin {
+            Origin::Plugin(_) => Group::Plugin,
+            Origin::Synced if self.fromAnthropic => Group::Claude,
+            _ => Group::Own,
+        }
     }
 
     pub fn isReadOnly(&self) -> bool {

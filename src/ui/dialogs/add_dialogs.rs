@@ -5,7 +5,7 @@ use eframe::egui::{Frame, Key, RichText, ScrollArea, Stroke, TextEdit, Ui};
 use super::{AddForm, DialogAction, DialogView, TagsForm, levels};
 use crate::core::skill::{draft, frontmatter};
 use crate::core::storage::marks::cleanTag;
-use crate::ui::components::controls::{ButtonStyle, chip, smallButton};
+use crate::ui::components::controls::{ButtonStyle, button, radio, tab};
 use crate::ui::context::ViewContext;
 use crate::ui::theme::bold;
 
@@ -19,7 +19,7 @@ impl DialogView<'_> {
         ui.add_space(2.0);
         ui.horizontal(|ui| {
             for (upload, label) in [(false, texts.write), (true, texts.upload)] {
-                if chip(ui, self.context.palette, label, form.upload == upload).clicked() {
+                if radio(ui, self.context.palette, label, form.upload == upload).clicked() {
                     form.upload = upload;
                 }
             }
@@ -32,7 +32,7 @@ impl DialogView<'_> {
         let height = Self::scrollHeight(ui, if replacing { 410.0 } else { 340.0 });
         ScrollArea::vertical().max_height(height).show(ui, |ui| {
             ui.set_max_width(ui.available_width() - 14.0);
-            let label = ui.label(RichText::new(texts.content).font(bold(14.0)));
+            let label = ui.label(texts.content);
             let edit = TextEdit::multiline(&mut form.content)
                 .id_salt("content")
                 .code_editor()
@@ -65,18 +65,18 @@ impl DialogView<'_> {
         let ViewContext { palette, texts, .. } = self.context;
         let hovering = ui.input(|input| !input.raw.hovered_files.is_empty());
         let mut action = None;
-        let edge = if hovering { palette.cardBorderActive } else { palette.outline };
+        let edge = if hovering { palette.accent } else { palette.outline };
         Frame::new()
             .fill(palette.field)
             .stroke(Stroke::new(if hovering { 2.0 } else { 1.0 }, edge))
-            .corner_radius(10)
+            .corner_radius(3)
             .inner_margin(18.0)
             .show(ui, |ui| {
                 ui.vertical_centered(|ui| {
-                    ui.label(RichText::new(texts.dropHere).font(bold(15.0)));
+                    ui.label(RichText::new(texts.dropHere).font(bold(13.0)));
                     self.hint(ui, texts.dropHelp);
                     ui.add_space(4.0);
-                    if smallButton(ui, palette, texts.chooseFile, ButtonStyle::Primary).clicked() {
+                    if button(ui, palette, texts.chooseFile, ButtonStyle::Primary).clicked() {
                         action = Some(DialogAction::ChooseFile);
                     }
                 });
@@ -86,7 +86,7 @@ impl DialogView<'_> {
     }
 
     pub(super) fn descriptionField(&self, ui: &mut Ui, description: &mut String) {
-        let label = ui.label(RichText::new(self.context.texts.description).font(bold(14.0)));
+        let label = ui.label(self.context.texts.description);
         let edit = TextEdit::multiline(description).id_salt("description").desired_rows(2);
         ui.add(edit.desired_width(f32::INFINITY)).labelled_by(label.id);
         self.hint(ui, self.context.texts.descriptionHelp);
@@ -120,7 +120,7 @@ impl DialogView<'_> {
                 ui.horizontal_wrapped(|ui| {
                     for tag in &form.known {
                         let selected = form.selected.contains(tag);
-                        if chip(ui, self.context.palette, tag, selected).clicked()
+                        if tab(ui, self.context.palette, tag, selected).clicked()
                             && !form.selected.remove(tag)
                         {
                             form.selected.insert(tag.clone());
@@ -129,13 +129,13 @@ impl DialogView<'_> {
                 });
             });
         }
-        let label = ui.label(RichText::new(texts.newTag).font(bold(14.0)));
+        let label = ui.label(texts.newTag);
         ui.horizontal(|ui| {
             let width = ui.available_width() - 110.0;
             let edit = TextEdit::singleline(&mut form.input).id_salt("tag").desired_width(width);
             let response = ui.add(edit).labelled_by(label.id);
             let entered = response.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
-            let added = smallButton(ui, self.context.palette, texts.add, ButtonStyle::Outline).clicked();
+            let added = button(ui, self.context.palette, texts.add, ButtonStyle::Outline).clicked();
             if entered || added {
                 form.commit();
                 response.request_focus();

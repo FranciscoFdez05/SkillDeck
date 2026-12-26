@@ -31,7 +31,7 @@ impl Comparison {
         let isProposal = matches!(self.purpose, Purpose::Proposal { .. });
         match &self.purpose {
             Purpose::Proposal { summary } => {
-                ui.label(RichText::new(texts.proposalTitle).font(bold(17.0)));
+                ui.label(RichText::new(texts.proposalTitle).font(bold(13.0)));
                 ui.add(Label::new(summary).wrap());
                 ui.horizontal_wrapped(|ui| {
                     if button(ui, palette, texts.applySelected, ButtonStyle::Primary).clicked() {
@@ -47,7 +47,7 @@ impl Comparison {
                 ui.label(RichText::new(texts.proposalHelp).color(palette.textMuted));
             }
             Purpose::Version { otherFiles, .. } => {
-                ui.label(RichText::new(texts.versionTitle).font(bold(17.0)));
+                ui.label(RichText::new(texts.versionTitle).font(bold(13.0)));
                 ui.label(RichText::new(texts.versionHelp).color(palette.textMuted));
                 let differs = diff::hasChanges(&self.blocks) || !otherFiles.is_empty();
                 if !differs {

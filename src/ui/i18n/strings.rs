@@ -12,7 +12,38 @@ texts! {
     search: "Buscar por nombre o descripción", "Search by name or description";
     addSkill: "Añadir skill", "Add skill";
     settings: "Ajustes", "Settings";
+    searchHint: "Nombre o descripción", "Name or description";
+    menuFile: "Archivo", "File";
+    menuSkill: "Skill", "Skill";
+    menuTools: "Herramientas", "Tools";
+    menuHelp: "Ayuda", "Help";
+    menuAdd: "Añadir skill...", "Add skill...";
+    menuImport: "Importar...", "Import...";
+    menuBackup: "Guardar copia de mis skills...", "Back up my skills...";
+    menuRestore: "Restaurar copia...", "Restore a backup...";
+    menuCleanup: "Limpieza...", "Cleanup...";
+    menuEdit: "Editar...", "Edit...";
+    menuVersions: "Versiones...", "Versions...";
+    menuView: "Ver...", "View...";
+    menuSettings: "Ajustes...", "Settings...";
+    quit: "Salir", "Exit";
+    refresh: "Volver a leer las skills", "Read the skills again";
+    openBackups: "Abrir copias de seguridad", "Open backups";
+    menuLicenses: "Licencias...", "Licenses...";
+    licenses: "Licencias", "Licenses";
+    about: "Acerca de SkillDeck", "About SkillDeck";
+    origin: "Origen", "Origin";
+    modified: "Modificada", "Modified";
+    command: "Comando", "Command";
+    kind: "Tipo", "Type";
+    path: "Ruta", "Path";
+    enabled: "Activada", "Enabled";
+    general: "General", "General";
     all: "Todas", "All";
+    group: "Grupo", "Group";
+    ownSkills: "Mis skills", "My skills";
+    claudeSkills: "Base de Claude", "Built into Claude";
+    favorites: "Favoritas", "Favorites";
     personal: "Personal", "Personal";
     personalPlural: "Personales", "Personal";
     projects: "Proyectos", "Projects";
@@ -24,13 +55,9 @@ texts! {
     disabledPlural: "Desactivadas", "Disabled";
     repeatedPlural: "Con nombre repetido", "With repeated name";
     state: "Estado", "State";
-    sort: "Orden", "Sort";
-    sortName: "Por nombre", "By name";
-    sortNewest: "Más recientes", "Most recent";
     edit: "Editar", "Edit";
     view: "Ver", "View";
     openFolder: "Abrir carpeta", "Open folder";
-    moreActions: "Más acciones", "More actions";
     duplicate: "Duplicar", "Duplicate";
     rename: "Cambiar nombre", "Rename";
     copyTo: "Copiar a...", "Copy to...";
@@ -144,9 +171,19 @@ texts! {
     severityTip: "Consejo", "Tip";
     line: "Línea", "Line";
     noHistory:
-        "Aún no hay versiones. Se guarda una antes de cada cambio que hagas aquí.",
-        "There are no versions yet. One is saved before every change you make here.";
+        "Aún no hay copias automáticas. Se guarda una antes de cada cambio que hagas aquí.",
+        "There are no automatic backups yet. One is saved before every change you make here.";
     historyHelp: "Así estaba la skill justo antes de cada cambio.", "This is how the skill was just before each change.";
+    versions: "Versiones", "Versions";
+    versionsHelp:
+        "Guarda la skill completa cuando te guste cómo está, para poder volver a ella.",
+        "Save the whole skill when you like how it is, so you can come back to it.";
+    versionNote: "Qué cambia (opcional)", "What changes (optional)";
+    saveVersion: "Guardar versión", "Save version";
+    saveFirstVersion: "Guardar la primera", "Save the first one";
+    versionNeedsSave: "Guarda antes tus cambios.", "Save your changes first.";
+    noVersions: "Aún no has guardado ninguna versión.", "You have not saved any versions yet.";
+    versionSaved: "Versión guardada", "Version saved";
     compare: "Comparar", "Compare";
     sameLines: "líneas iguales", "equal lines";
     acceptChange: "Aceptar este cambio", "Accept this change";
@@ -179,7 +216,6 @@ texts! {
     restoreDetail:
         "Antes se guarda una copia de lo que hay ahora. Los archivos añadidos después se quedan como están.",
         "What is there now is backed up first. Files added later stay as they are.";
-    sortMostUsed: "Más usadas", "Most used";
     usage: "Usos", "Usage";
     noUsageData: "Sin datos de uso", "No usage data";
     usageLoading: "Leyendo los registros de Claude Code...", "Reading the Claude Code logs...";
@@ -189,6 +225,17 @@ texts! {
     usageHelp:
         "Sale de los registros de Claude Code en este equipo y cuenta los usos de este nombre.",
         "Taken from the Claude Code logs on this computer. It counts the uses of this name.";
+    tokens: "Tokens", "Tokens";
+    average: "Media", "Avg";
+    totalTokens: "Tokens en total", "Total tokens";
+    averageTokens: "Media por uso", "Average per use";
+    noTokenData: "Sin datos de tokens", "No token data";
+    newInput: "Texto nuevo leído", "New text read";
+    cachedInput: "Releído de la caché", "Read again from cache";
+    writtenOutput: "Escrito por Claude", "Written by Claude";
+    tokensHelp:
+        "Todo lo que Claude leyó y escribió con la skill activa, hasta tu siguiente mensaje. En cada paso relee la conversación desde la caché, que gasta mucho menos que el texto nuevo. No incluye los subagentes.",
+        "Everything Claude read and wrote while the skill was active, until your next message. At each step it reads the conversation again from the cache, which costs much less than new text. Subagents are not included.";
     usedByClaude: "La usó Claude", "Used by Claude";
     usedByCommand: "Con el comando", "With the command";
     import: "Importar", "Import";
@@ -213,6 +260,46 @@ texts! {
         "Before sharing it, check that it has no keys or personal data.";
     exportStart: "Elegir dónde guardar", "Choose where to save";
     exported: "Skill exportada", "Skill exported";
+    nothingToBackUp: "No tienes skills propias que guardar.", "You have no skills of your own to back up.";
+    restoreBackup: "Restaurar copia", "Restore a backup";
+    restoreBackupHelp:
+        "Marca lo que quieras recuperar. Si ya hay otra versión, irá a la papelera y SkillDeck guardará una copia.",
+        "Tick what you want to recover. If there is already another version, it goes to the Recycle Bin and SkillDeck keeps a backup.";
+    stateMissing: "No está", "Missing";
+    stateDifferent: "Distinta", "Different";
+    stateSame: "Igual", "Same";
+    chooseFolder: "Elegir carpeta...", "Choose folder...";
+    projectNotFound:
+        "No se encuentra este proyecto. Elige su carpeta para recuperar sus skills.",
+        "This project was not found. Choose its folder to recover its skills.";
+    restoreSettings:
+        "Recuperar también el idioma, el tema y el orden de la lista",
+        "Also recover the language, the theme and the list order";
+    marksMerged:
+        "Las favoritas y etiquetas de la copia se añaden a las que ya tienes.",
+        "The favorites and tags in the backup are added to the ones you already have.";
+    noBackupDetails:
+        "Esta copia no incluye favoritas, etiquetas ni ajustes.",
+        "This backup does not include favorites, tags or settings.";
+    backupSynced:
+        "Las skills de claude.ai no se restauran: Claude Code las descarga de tu cuenta.",
+        "Skills from claude.ai are not restored: Claude Code downloads them from your account.";
+    backupIgnored: "No se reconoce y no se restaura:", "Not recognized, not restored:";
+    cleanup: "Limpieza", "Cleanup";
+    cleanupHelp:
+        "Skills activas que quizá sobren o necesiten arreglo. Desactivarlas no borra nada: puedes volver a activarlas cuando quieras.",
+        "Enabled skills you may not need or that need fixing. Disabling them deletes nothing: you can enable them again at any time.";
+    cleanupEmpty: "No hay nada que limpiar.", "There is nothing to clean up.";
+    cleanupUnknown:
+        "No se puede saber cuáles no usas: faltan los registros de Claude Code o no se entienden.",
+        "It is not possible to tell which ones you do not use: the Claude Code logs are missing or cannot be understood.";
+    cleanupTooShort:
+        "Aún no se puede saber cuáles no usas: hay menos de una semana de registros.",
+        "It is too early to tell which ones you do not use: there is less than a week of logs.";
+    cleanupShared:
+        "No se puede desactivar aquí: otra skill tiene la misma clave y podría desactivarse también. Cambia el nombre de una o borra la que sobre.",
+        "It cannot be disabled here: another skill has the same key and could be disabled too. Rename one or delete the one you do not need.";
+    showInList: "Ver en la lista", "Show in list";
     write: "Escribirla", "Write it";
     upload: "Subir un fichero", "Upload a file";
     content: "Contenido", "Content";

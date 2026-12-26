@@ -6,9 +6,6 @@ use std::path::{Path, PathBuf};
 use crate::core::skill::{Kind, Origin, Skill, frontmatter};
 use crate::core::storage::files;
 
-const PREVIEW_LINES: usize = 24;
-const PREVIEW_COLUMNS: usize = 240;
-
 pub(super) fn fileName(path: &Path) -> String {
     path.file_name().unwrap_or_default().to_string_lossy().into_owned()
 }
@@ -52,13 +49,9 @@ pub(super) fn buildSkill(
             Kind::Skill => &folder,
             Kind::Command => &file,
         }),
+        fromAnthropic: false,
         invalidFrontmatter: metadata.invalid,
-        preview: text
-            .trim_start_matches('\u{feff}')
-            .lines()
-            .take(PREVIEW_LINES)
-            .map(|line| line.chars().take(PREVIEW_COLUMNS).collect())
-            .collect(),
+        lines: text.trim_start_matches('\u{feff}').lines().map(str::to_owned).collect(),
         key,
         name,
         file,
