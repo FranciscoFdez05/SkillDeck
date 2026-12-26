@@ -595,7 +595,7 @@ fn survivesAnUnwritableDataFolder() {
     openMenu(&mut harness, "/revisar-textos");
     harness.get_all_by_label_contains(label).last().unwrap().click();
     harness.run_steps(3);
-    assert!(harness.query_by_label_contains("data").is_some(), "falta el aviso");
+    assert!(harness.query_by_label_contains("\\data:").is_some(), "falta el aviso");
 }
 
 #[test]
