@@ -1,0 +1,105 @@
+//! Partes comunes de los diálogos: títulos, campos y botones.
+
+use eframe::egui::{Align, ComboBox, Key, Layout, RichText, Role, TextEdit, Ui, WidgetInfo};
+
+use super::{DialogAction, DialogView};
+use crate::core::storage::files::displayPath;
+use crate::core::workspace::Level;
+use crate::ui::components::controls::{ButtonStyle, button};
+use crate::ui::theme::{bold, regular};
+
+impl DialogView<'_> {
+    pub(super) fn title(&self, ui: &mut Ui, text: &str) {
+        ui.label(RichText::new(text).font(bold(21.0)));
+        ui.add_space(4.0);
+    }
+
+    pub(super) fn hint(&self, ui: &mut Ui, text: &str) {
+        ui.label(RichText::new(text).font(regular(13.5)).color(self.context.palette.textMuted));
+    }
+
+    pub(super) fn fieldLabel(&self, ui: &mut Ui, text: &str) {
+        ui.label(RichText::new(text).font(bold(15.0)));
+    }
+
+    pub(super) fn showError(&self, ui: &mut Ui) {
+        if let Some(error) = self.error {
+            ui.label(RichText::new(error).color(self.context.palette.danger));
+        }
+    }
+
+    /// Campo de nombre; devuelve si se pulsó Intro.
+    pub(super) fn nameField(&self, ui: &mut Ui, name: &mut String) -> bool {
+        self.fieldLabel(ui, self.context.texts.name);
+        let response = ui.add(TextEdit::singleline(name).id_salt("name").desired_width(f32::INFINITY));
+        // Foco inicial, solo la primera vez que aparece el diálogo.
+        let focusedId = response.id.with("focused");
+        if ui.memory(|memory| memory.focused().is_none())
+            && ui.data(|data| data.get_temp::<bool>(focusedId)).is_none()
+        {
+            response.request_focus();
+            ui.data_mut(|data| data.insert_temp(focusedId, true));
+        }
+        self.hint(ui, self.context.texts.nameHelp);
+        response.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter))
+    }
+
+    pub(super) fn levelPicker(&self, ui: &mut Ui, options: &[Level], selected: &mut usize) {
+        self.fieldLabel(ui, self.context.texts.location);
+        *selected = (*selected).min(options.len() - 1);
+        let current = self.levelLabel(&options[*selected]);
+        let response = ComboBox::from_id_salt("level")
+            .width(ui.available_width())
+            .selected_text(&current)
+            .show_ui(ui, |ui| {
+                for (index, level) in options.iter().enumerate() {
+                    ui.selectable_value(selected, index, self.levelLabel(level));
+                }
+            })
+            .response;
+        response.widget_info(|| {
+            WidgetInfo::labeled(Role::ComboBox, true, format!("{}: {current}", self.context.texts.location))
+        });
+    }
+
+    pub(super) fn levelLabel(&self, level: &Level) -> String {
+        match level {
+            Level::Personal => self.context.texts.personal.to_owned(),
+            Level::Project(root) => displayPath(root, self.context.home),
+        }
+    }
+
+    /// Botones de confirmar y cancelar: `Some(true)` si se confirma.
+    pub(super) fn footer(
+        &self,
+        ui: &mut Ui,
+        confirm: &str,
+        style: ButtonStyle,
+        entered: bool,
+        enabled: bool,
+    ) -> Option<bool> {
+        ui.add_space(8.0);
+        let mut result = (entered && enabled).then_some(true);
+        ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+            let confirmButton =
+                ui.add_enabled_ui(enabled, |ui| button(ui, self.context.palette, confirm, style)).inner;
+            if confirmButton.clicked() {
+                result = Some(true);
+            }
+            if button(ui, self.context.palette, self.context.texts.cancel, ButtonStyle::Outline).clicked() {
+                result = Some(false);
+            }
+        });
+        result
+    }
+
+    pub(super) fn closeFooter(&self, ui: &mut Ui) -> Option<DialogAction> {
+        ui.add_space(8.0);
+        ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+            button(ui, self.context.palette, self.context.texts.close, ButtonStyle::Primary)
+                .clicked()
+                .then_some(DialogAction::Close)
+        })
+        .inner
+    }
+}

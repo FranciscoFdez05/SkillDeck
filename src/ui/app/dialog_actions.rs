@@ -1,0 +1,130 @@
+//! Acciones confirmadas en los diálogos.
+
+use eframe::egui::{self, ViewportCommand};
+
+use super::{SkillDeckApp, viewContext};
+use crate::core::error::{CoreError, CoreResult};
+use crate::core::workspace::newSkillText;
+use crate::ui::dialogs::{DialogAction, DialogView, Leave, NameChange};
+use crate::ui::i18n::errorText;
+use crate::ui::theme;
+use crate::ui::views::editor::Editor;
+
+impl SkillDeckApp {
+    pub(super) fn drawDialog(&mut self, ctx: &egui::Context) {
+        let Some(mut dialog) = self.dialog.take() else { return };
+        let view = DialogView {
+            context: viewContext(&self.config, self.home.as_ref()),
+            config: &self.config,
+            error: self.dialogError.as_deref(),
+            dataDir: &self.workspace.dataDir,
+        };
+        let action = view.show(ctx, &mut dialog);
+        self.dialog = Some(dialog);
+        if let Some(action) = action {
+            self.handleDialog(ctx, action);
+        }
+    }
+
+    pub(super) fn handleDialog(&mut self, ctx: &egui::Context, action: DialogAction) {
+        let texts = self.texts();
+        match action {
+            DialogAction::Close => self.dialog = None,
+            DialogAction::Create { name, description, level } => {
+                let result = self.workspace.create(&level, &name, &newSkillText(&name, &description));
+                let created = result.as_ref().ok().cloned();
+                self.finish(result.map(|_| ()), texts.created);
+                // Se abre directamente para escribir las instrucciones.
+                if let Some(skill) = self.skills.iter().find(|skill| Some(&skill.file) == created.as_ref()) {
+                    self.selected = created;
+                    self.editor = Editor::open(skill.clone()).ok();
+                }
+            }
+            DialogAction::ApplyName { skill, name, change: NameChange::Duplicate } => {
+                self.finish(self.workspace.duplicate(&skill, &name), texts.duplicated);
+            }
+            DialogAction::ApplyName { skill, name, change: NameChange::Rename } => {
+                self.finish(self.workspace.rename(&skill, &name, &self.skills), texts.renamed);
+            }
+            DialogAction::Transfer { skill, level, moving: true } => {
+                self.finish(self.workspace.moveTo(&skill, &level, &self.skills), texts.moved);
+            }
+            DialogAction::Transfer { skill, level, moving: false } => {
+                self.finish(self.workspace.copyTo(&skill, &level), texts.copied);
+            }
+            DialogAction::Delete { skill } => self.finish(self.workspace.delete(&skill), texts.deleted),
+            DialogAction::Discard(leave) => {
+                self.dialog = None;
+                self.editor = None;
+                self.refresh();
+                if leave == Leave::Quit {
+                    self.allowClose = true;
+                    ctx.send_viewport_cmd(ViewportCommand::Close);
+                }
+            }
+            DialogAction::ReplaceOnDisk => self.saveEditor(true),
+            DialogAction::ReloadFromDisk => {
+                if let Some(editor) = &mut self.editor {
+                    match Editor::open(editor.skill.clone()) {
+                        Ok(reopened) => {
+                            *editor = reopened;
+                            self.dialog = None;
+                        }
+                        Err(error) => self.dialogError = Some(errorText(self.config.language, &error)),
+                    }
+                }
+            }
+            DialogAction::SetLanguage(language) => {
+                self.config.language = language;
+                self.saveConfig();
+            }
+            DialogAction::SetTheme(choice) => {
+                self.config.theme = choice;
+                theme::apply(ctx, choice);
+                self.saveConfig();
+            }
+            DialogAction::AddProject => self.addProject(),
+            DialogAction::RemoveProject(project) => {
+                self.config.projects.retain(|other| *other != project);
+                self.saveConfig();
+                self.refresh();
+            }
+            DialogAction::OpenBackups => {
+                let folder = self.workspace.dataDir.join("backups");
+                let _ = std::fs::create_dir_all(&folder);
+                self.openFolder(&folder);
+            }
+        }
+    }
+
+    /// Cierra el diálogo si salió bien; si no, deja el error a la vista.
+    pub(super) fn finish(&mut self, result: CoreResult<()>, success: &str) {
+        self.refresh();
+        match result {
+            Ok(()) => {
+                self.dialog = None;
+                self.notify(success);
+            }
+            Err(error @ CoreError::Partial(_)) => {
+                self.dialog = None;
+                self.notifyError(&error);
+            }
+            Err(error) => self.dialogError = Some(errorText(self.config.language, &error)),
+        }
+    }
+
+    pub(super) fn addProject(&mut self) {
+        let texts = self.texts();
+        self.dialogError = None;
+        let Some(project) = (self.system.pickFolder)() else { return };
+        if project.join(".claude") == self.workspace.claudeDir {
+            self.dialogError = Some(texts.projectIsHome.to_owned());
+        } else if self.config.projects.contains(&project) {
+            self.dialogError = Some(texts.projectRepeated.to_owned());
+        } else {
+            self.config.projects.push(project);
+            self.saveConfig();
+            self.refresh();
+        }
+    }
+}

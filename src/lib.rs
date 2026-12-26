@@ -1,5 +1,4 @@
-// Las variables del proyecto usan camelCase.
-#![allow(non_snake_case)]
+//! SkillDeck: gestor de skills de Claude Code.
 
 pub mod core;
 pub mod ui;

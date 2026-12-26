@@ -4,7 +4,10 @@ use std::path::{Path, PathBuf};
 /// Errores que la interfaz traduce al idioma elegido.
 #[derive(Debug)]
 pub enum CoreError {
-    Io { path: PathBuf, detail: String },
+    Io {
+        path: PathBuf,
+        detail: String,
+    },
     InvalidName,
     ReservedName,
     AlreadyExists(PathBuf),
@@ -12,7 +15,10 @@ pub enum CoreError {
     Linked(PathBuf),
     ChangedOnDisk,
     NotUtf8,
-    InvalidSettings { path: PathBuf, detail: String },
+    InvalidSettings {
+        path: PathBuf,
+        detail: String,
+    },
     OutsideRoot(PathBuf),
     Trash(String),
     /// La operación principal terminó, pero falló un paso posterior.

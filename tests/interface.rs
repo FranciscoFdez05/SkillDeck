@@ -1,14 +1,17 @@
 // La interfaz real, sin ventana, sobre carpetas temporales.
-#![allow(non_snake_case)]
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use eframe::egui::{Key, Modifiers, accesskit::Role, vec2};
 use egui_kittest::{Harness, kittest::Queryable};
-use skilldeck::core::config::{Config, Language, ThemeChoice};
+use skilldeck::core::storage::config::{Config, Language, ThemeChoice};
 use skilldeck::ui::app::{Paths, SkillDeckApp, System};
 use tempfile::TempDir;
+
+mod common;
+
+use common::demo;
 
 type App = Option<SkillDeckApp>;
 
@@ -24,16 +27,16 @@ struct Fixture {
 
 impl Fixture {
     fn new(language: Language, theme: ThemeChoice) -> Self {
-        Self::with(language, theme, DEMO)
+        Self::with(language, theme, demo::SPANISH)
     }
 
-    fn with(language: Language, theme: ThemeChoice, demo: &[(&str, &str)]) -> Self {
+    fn with(language: Language, theme: ThemeChoice, samples: &[(&str, &str)]) -> Self {
         let fixture = Self { root: tempfile::tempdir().unwrap() };
         let project = fixture.path("home/proyectos/tienda-web");
         fs::create_dir_all(&project).unwrap();
         let config = Config { language, theme, projects: vec![project], ..Config::default() };
         config.save(&fixture.path("data")).unwrap();
-        for (path, text) in demo {
+        for (path, text) in samples {
             fixture.write(path, text);
         }
         fixture
@@ -60,8 +63,11 @@ impl Fixture {
         let mut harness = builder.build_ui_state(
             move |ui, app: &mut App| {
                 let app = app.get_or_insert_with(|| {
-                    let paths =
-                        Paths { claudeDir: claudeDir.clone(), dataDir: dataDir.clone(), home: Some(home.clone()) };
+                    let paths = Paths {
+                        claudeDir: claudeDir.clone(),
+                        dataDir: dataDir.clone(),
+                        home: Some(home.clone()),
+                    };
                     SkillDeckApp::new(ui.ctx(), paths, FAKE_SYSTEM)
                 });
                 app.draw(ui);
@@ -72,42 +78,6 @@ impl Fixture {
         harness
     }
 }
-
-const DEMO: &[(&str, &str)] = &[
-    (
-        "home/.claude/skills/changelog/SKILL.md",
-        "---\nname: changelog\ndescription: Redacta el registro de cambios a partir de los commits desde la última etiqueta. Úsala antes de publicar una versión.\nargument-hint: \"[X.Y.Z]\"\n---\n\n# Registro de cambios\n\n1. Busca la última etiqueta con `git describe --tags`.\n2. Agrupa los commits: novedades, mejoras y correcciones.\n3. Escribe en `CHANGELOG.md`, con lo más reciente arriba.\n\nNo inventes cambios que no estén en los commits.\n",
-    ),
-    (
-        "home/.claude/skills/revisar-textos/SKILL.md",
-        "---\nname: revisar-textos\ndescription: Corrige ortografía y claridad en documentos en español sin cambiar el tono del autor.\nallowed-tools: Read Edit\n---\n\n# Revisar textos\n\n- Señala las dudas en lugar de adivinar.\n- Respeta los nombres propios y el código.\n",
-    ),
-    (
-        "home/proyectos/tienda-web/.claude/skills/changelog/SKILL.md",
-        "---\nname: changelog\ndescription: Registro de cambios propio de la tienda, con enlaces a cada incidencia.\n---\n\n# Cambios de la tienda\n\nUsa el formato de `docs/cambios.md`.\n",
-    ),
-    (
-        "home/proyectos/tienda-web/.claude/skills/pruebas-e2e/SKILL.md",
-        "---\nname: pruebas-e2e\ndescription: Ejecuta las pruebas de extremo a extremo y resume los fallos con su captura.\n---\n\n# Pruebas\n\nEjecuta `npm run e2e`.\n",
-    ),
-    ("home/.claude/commands/git/ramas.md", "Lista las ramas ya fusionadas y propone cuáles borrar.\n"),
-];
-
-const DEMO_ENGLISH: &[(&str, &str)] = &[
-    (
-        "home/.claude/skills/changelog/SKILL.md",
-        "---\nname: changelog\ndescription: Writes the changelog from the commits since the last tag. Use it before publishing a version.\nargument-hint: \"[X.Y.Z]\"\n---\n\n# Changelog\n\n1. Find the last tag with `git describe --tags`.\n2. Group the commits: new, improved and fixed.\n3. Write to `CHANGELOG.md`, newest first.\n",
-    ),
-    (
-        "home/.claude/skills/proofread/SKILL.md",
-        "---\nname: proofread\ndescription: Fixes spelling and clarity in documents without changing the author's tone.\nallowed-tools: Read Edit\n---\n\n# Proofread\n\n- Point out doubts instead of guessing.\n- Leave names and code untouched.\n",
-    ),
-    (
-        "home/proyectos/tienda-web/.claude/skills/e2e-tests/SKILL.md",
-        "---\nname: e2e-tests\ndescription: Runs the end-to-end tests and sums up the failures with their screenshots.\n---\n\n# Tests\n\nRun `npm run e2e`.\n",
-    ),
-    ("home/.claude/commands/git/branches.md", "List merged branches and suggest which ones to delete.\n"),
-];
 
 fn click(harness: &mut Harness<'static, App>, label: &str) {
     harness.get_by_role_and_label(Role::Button, label).click();
@@ -247,7 +217,7 @@ fn rendersScreens() {
     let light = Fixture::new(Language::English, ThemeChoice::Light);
     save(&mut light.open(1240.0, 1146.0, true), "gallery-light.png");
     save(&mut light.open(620.0, 900.0, true), "narrow.png");
-    let english = Fixture::with(Language::English, ThemeChoice::Dark, DEMO_ENGLISH);
+    let english = Fixture::with(Language::English, ThemeChoice::Dark, demo::ENGLISH);
     let mut harness = english.open(1240.0, 1146.0, true);
     harness.set_render_cursor(false);
     harness.get_by_role_and_label(Role::ListItem, "/changelog").hover();
@@ -263,10 +233,13 @@ fn realTrashReceivesTheFolder() {
     let name = format!("skilldeck-prueba-{}", std::process::id());
     let folder = temporary.path().join(&name);
     fs::create_dir(&folder).unwrap();
-    skilldeck::core::ops::systemTrash(&folder).unwrap();
+    skilldeck::core::workspace::systemTrash(&folder).unwrap();
     assert!(!folder.exists());
-    let items: Vec<_> =
-        trash::os_limited::list().unwrap().into_iter().filter(|item| item.name.to_string_lossy() == name).collect();
+    let items: Vec<_> = trash::os_limited::list()
+        .unwrap()
+        .into_iter()
+        .filter(|item| item.name.to_string_lossy() == name)
+        .collect();
     assert_eq!(items.len(), 1);
     trash::os_limited::purge_all(items).unwrap();
 }

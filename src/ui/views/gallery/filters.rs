@@ -1,0 +1,98 @@
+//! Búsqueda, filtros y orden de la galería.
+
+use crate::core::skill::precedence::Conflict;
+use crate::core::skill::{Kind, Origin, Skill};
+use crate::core::storage::config::SortOrder;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum OriginFilter {
+    All,
+    Personal,
+    Projects,
+    Commands,
+    Plugins,
+    Synced,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum StateFilter {
+    Any,
+    Enabled,
+    Disabled,
+    Repeated,
+}
+
+pub struct Filters {
+    pub search: String,
+    pub origin: OriginFilter,
+    pub state: StateFilter,
+}
+
+impl Default for Filters {
+    fn default() -> Self {
+        Self { search: String::new(), origin: OriginFilter::All, state: StateFilter::Any }
+    }
+}
+
+impl Filters {
+    /// Índices visibles, ya ordenados.
+    pub fn apply(&self, skills: &[Skill], conflicts: &[Vec<Conflict>], order: SortOrder) -> Vec<usize> {
+        let words: Vec<String> = self.search.split_whitespace().map(simplify).collect();
+        let mut visible: Vec<usize> = (0..skills.len())
+            .filter(|&index| {
+                let skill = &skills[index];
+                let originOk = match self.origin {
+                    OriginFilter::All => true,
+                    OriginFilter::Personal => skill.origin == Origin::Personal,
+                    OriginFilter::Projects => matches!(skill.origin, Origin::Project(_)),
+                    OriginFilter::Commands => skill.kind == Kind::Command,
+                    OriginFilter::Plugins => matches!(skill.origin, Origin::Plugin(_)),
+                    OriginFilter::Synced => skill.origin == Origin::Synced,
+                };
+                let stateOk = match self.state {
+                    StateFilter::Any => true,
+                    StateFilter::Enabled => skill.enabled,
+                    StateFilter::Disabled => !skill.enabled,
+                    StateFilter::Repeated => !conflicts[index].is_empty(),
+                };
+                if !originOk || !stateOk {
+                    return false;
+                }
+                if words.is_empty() {
+                    return true;
+                }
+                let origin = match &skill.origin {
+                    Origin::Project(root) => {
+                        root.file_name().unwrap_or_default().to_string_lossy().into_owned()
+                    }
+                    Origin::Plugin(name) => name.clone(),
+                    _ => String::new(),
+                };
+                let haystack =
+                    simplify(&format!("{} {} {} {origin}", skill.command, skill.key, skill.description));
+                words.iter().all(|word| haystack.contains(word))
+            })
+            .collect();
+        match order {
+            SortOrder::Name => visible.sort_by_cached_key(|&index| simplify(&skills[index].name)),
+            SortOrder::Newest => visible.sort_by_key(|&index| std::cmp::Reverse(skills[index].modified)),
+        }
+        visible
+    }
+}
+
+/// Minúsculas y sin acentos, para que "version" encuentre "versión".
+fn simplify(text: &str) -> String {
+    text.to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'á' | 'à' | 'ä' | 'â' => 'a',
+            'é' | 'è' | 'ë' | 'ê' => 'e',
+            'í' | 'ì' | 'ï' | 'î' => 'i',
+            'ó' | 'ò' | 'ö' | 'ô' => 'o',
+            'ú' | 'ù' | 'ü' | 'û' => 'u',
+            'ñ' => 'n',
+            other => other,
+        })
+        .collect()
+}
