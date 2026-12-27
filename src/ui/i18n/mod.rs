@@ -10,8 +10,9 @@ use chrono::{DateTime, Datelike, Local};
 use crate::core::skill::Origin;
 use crate::core::storage::config::Language;
 pub use messages::{
-    assistantErrorText, backupText, cleanupText, conflictText, disabledText, errorText, fieldHelp, issueText,
-    measuredText, reasonText, restoredText, riskText, sizeText, tokensText, usageLabel, usageText,
+    agentIssueText, assistantErrorText, backupText, cleanupText, conflictText, disabledText, errorText,
+    fieldHelp, issueText, linesText, measuredText, moreText, reasonText, restoredText, riskText,
+    ruleProblemText, ruleRiskText, sessionText, sizeText, tokensText, updateText, usageLabel, usageText,
     wholeNumber,
 };
 pub use strings::Texts;
@@ -55,5 +56,6 @@ pub fn originLabel(texts: &Texts, origin: &Origin) -> String {
         Origin::Project(root) => root.file_name().unwrap_or(root.as_os_str()).to_string_lossy().into_owned(),
         Origin::Synced => texts.synced.to_owned(),
         Origin::Plugin(name) => name.clone(),
+        Origin::Builtin => texts.builtin.to_owned(),
     }
 }

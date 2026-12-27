@@ -12,6 +12,7 @@ mod plugins;
 mod reader;
 mod synced;
 
+pub use plugins::PluginFolder;
 use reader::{buildSkill, fileName, readSkill};
 
 const MAX_DEPTH: usize = 8;
@@ -47,6 +48,11 @@ pub fn scan(locations: &Locations) -> Scan {
     scanSynced(claudeDir, &mut result.skills);
     plugins::scanPlugins(claudeDir, &mut result);
     result
+}
+
+/// Plugins instalados, con su carpeta.
+pub fn pluginFolders(claudeDir: &Path) -> Vec<PluginFolder> {
+    plugins::findPlugins(claudeDir, &mut Vec::new())
 }
 
 fn sortedEntries(folder: &Path) -> Vec<PathBuf> {

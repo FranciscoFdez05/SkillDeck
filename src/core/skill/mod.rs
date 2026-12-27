@@ -18,6 +18,8 @@ pub enum Origin {
     /// Descargadas de claude.ai por Claude Code.
     Synced,
     Plugin(String),
+    /// Dentro del propio Claude Code, sin archivo.
+    Builtin,
 }
 
 /// De quién es la skill, sin importar dónde esté guardada.
@@ -34,6 +36,8 @@ pub enum Group {
 pub enum Kind {
     Skill,
     Command,
+    /// Subagente. Solo en las copias: tiene su propia pantalla y no sale en la lista.
+    Agent,
 }
 
 #[derive(Debug, Clone)]
@@ -47,6 +51,11 @@ pub struct Skill {
     /// Lo que se escribe en Claude Code, con la barra inicial.
     pub command: String,
     pub description: String,
+    /// Otros nombres con los que responde. Solo en las integradas.
+    pub aliases: Vec<String>,
+    /// Lo que admite detrás del nombre. Solo en las integradas; las demás lo
+    /// llevan en su contenido.
+    pub arguments: String,
     pub file: PathBuf,
     /// Carpeta de la skill, o la del comando.
     pub folder: PathBuf,
@@ -67,10 +76,12 @@ pub fn skillId(origin: &Origin, kind: Kind, key: &str) -> String {
         Origin::Project(root) => format!("project:{}", root.display()),
         Origin::Synced => "synced".to_owned(),
         Origin::Plugin(name) => format!("plugin:{name}"),
+        Origin::Builtin => "builtin".to_owned(),
     };
     let kind = match kind {
         Kind::Skill => "skill",
         Kind::Command => "command",
+        Kind::Agent => "agent",
     };
     format!("{origin}|{kind}|{key}")
 }
@@ -85,20 +96,26 @@ impl Skill {
     pub fn group(&self) -> Group {
         match self.origin {
             Origin::Plugin(_) => Group::Plugin,
+            Origin::Builtin => Group::Claude,
             Origin::Synced if self.fromAnthropic => Group::Claude,
             _ => Group::Own,
         }
     }
 
     pub fn isReadOnly(&self) -> bool {
-        matches!(self.origin, Origin::Synced | Origin::Plugin(_))
+        matches!(self.origin, Origin::Synced | Origin::Plugin(_) | Origin::Builtin)
+    }
+
+    /// Las integradas no se pueden abrir, copiar ni exportar.
+    pub fn hasFile(&self) -> bool {
+        self.origin != Origin::Builtin
     }
 
     /// Lo que se copia, mueve o borra: la carpeta entera o el archivo suelto.
     pub fn target(&self) -> &Path {
         match self.kind {
             Kind::Skill => &self.folder,
-            Kind::Command => &self.file,
+            Kind::Command | Kind::Agent => &self.file,
         }
     }
 
@@ -109,6 +126,8 @@ impl Skill {
 
     /// Nombres con los que se puede invocar.
     pub fn answersTo(&self, invocation: &str) -> bool {
-        self.key == invocation || self.command.strip_prefix('/') == Some(invocation)
+        self.key == invocation
+            || self.command.strip_prefix('/') == Some(invocation)
+            || self.aliases.iter().any(|alias| alias == invocation)
     }
 }

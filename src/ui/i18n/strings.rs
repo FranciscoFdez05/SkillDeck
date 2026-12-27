@@ -22,6 +22,7 @@ texts! {
     menuBackup: "Guardar copia de mis skills...", "Back up my skills...";
     menuRestore: "Restaurar copia...", "Restore a backup...";
     menuCleanup: "Limpieza...", "Cleanup...";
+    menuNotes: "Memoria de Claude...", "Claude memory...";
     menuEdit: "Editar...", "Edit...";
     menuVersions: "Versiones...", "Versions...";
     menuView: "Ver...", "View...";
@@ -50,6 +51,16 @@ texts! {
     commands: "Comandos", "Commands";
     plugins: "Plugins", "Plugins";
     synced: "claude.ai", "claude.ai";
+    builtin: "Integrada", "Built-in";
+    builtinPlural: "Integradas", "Built-in";
+    aliases: "También", "Also";
+    arguments: "Argumentos", "Arguments";
+    builtinContent:
+        "Viene dentro de Claude Code, sin un archivo que se pueda abrir. Escribe el comando en Claude Code para usarla.",
+        "It comes inside Claude Code, with no file to open. Type the command in Claude Code to use it.";
+    builtinsFailed:
+        "No se pudo leer la lista de skills integradas de Claude Code. Pulsa F5 para reintentarlo.",
+        "The list of skills built into Claude Code could not be read. Press F5 to try again.";
     anyState: "Cualquier estado", "Any state";
     enabledPlural: "Activadas", "Enabled";
     disabledPlural: "Desactivadas", "Disabled";
@@ -119,7 +130,7 @@ texts! {
     readOnly: "Solo lectura", "Read-only";
     unsaved: "Sin guardar", "Unsaved";
     unsavedQuestion: "¿Salir sin guardar?", "Leave without saving?";
-    unsavedDetail: "Perderás los cambios de esta skill.", "You will lose the changes to this skill.";
+    unsavedDetail: "Perderás los cambios que no has guardado.", "You will lose the changes you have not saved.";
     discard: "Descartar cambios", "Discard changes";
     changedQuestion: "El archivo ha cambiado en el disco", "The file has changed on disk";
     changedDetail:
@@ -260,7 +271,7 @@ texts! {
         "Before sharing it, check that it has no keys or personal data.";
     exportStart: "Elegir dónde guardar", "Choose where to save";
     exported: "Skill exportada", "Skill exported";
-    nothingToBackUp: "No tienes skills propias que guardar.", "You have no skills of your own to back up.";
+    nothingToBackUp: "No tienes skills ni bloques propios que guardar.", "You have no skills or blocks of your own to back up.";
     restoreBackup: "Restaurar copia", "Restore a backup";
     restoreBackupHelp:
         "Marca lo que quieras recuperar. Si ya hay otra versión, irá a la papelera y SkillDeck guardará una copia.",
@@ -275,6 +286,10 @@ texts! {
     restoreSettings:
         "Recuperar también el idioma, el tema y el orden de la lista",
         "Also recover the language, the theme and the list order";
+    restoreBlocks: "Añadir también mis bloques", "Also add my blocks";
+    restoreBlocksHelp:
+        "No quita ninguno de los que ya tienes. Si hay otro distinto con el mismo título, se conservan los dos.",
+        "It does not remove any you already have. If there is a different one with the same title, both are kept.";
     marksMerged:
         "Las favoritas y etiquetas de la copia se añaden a las que ya tienes.",
         "The favorites and tags in the backup are added to the ones you already have.";
@@ -300,6 +315,137 @@ texts! {
         "No se puede desactivar aquí: otra skill tiene la misma clave y podría desactivarse también. Cambia el nombre de una o borra la que sobre.",
         "It cannot be disabled here: another skill has the same key and could be disabled too. Rename one or delete the one you do not need.";
     showInList: "Ver en la lista", "Show in list";
+    notes: "Memoria de Claude", "Claude memory";
+    notesHelp:
+        "Las instrucciones y notas que Claude usa en cada proyecto. Pulsa «Editar» para cambiarlas.",
+        "The instructions and notes Claude uses in each project. Click \"Edit\" to change them.";
+    noInstructions:
+        "Ningún proyecto tiene un CLAUDE.md. Para crearlo, escribe /init en Claude Code dentro del proyecto.",
+        "No project has a CLAUDE.md. To create one, type /init in Claude Code inside the project.";
+    noMemory:
+        "Claude aún no ha guardado notas de ningún proyecto. Se activan y se cambian con /memory en Claude Code.",
+        "Claude has not saved notes about any project yet. Turn them on and change them with /memory in Claude Code.";
+    claudeCode: "Configurar Claude Code", "Set up Claude Code";
+    configureClaude: "Configurar Claude", "Set up Claude";
+    menuClaude: "Configurar Claude Code...", "Set up Claude Code...";
+    claudeInstructions: "Instrucciones", "Instructions";
+    claudeMemory: "Memoria", "Memory";
+    instructionsHelp:
+        "Claude Code lee CLAUDE.md al empezar cada sesión. Escribe cómo quieres que actúe y cómo debe escribir el código: clases, comentarios, nombres, pruebas...",
+        "Claude Code reads CLAUDE.md at the start of every session. Write how you want it to work and how it should write code: classes, comments, names, tests...";
+    memoryHelp:
+        "Notas que Claude guarda por su cuenta en cada proyecto. Corrige o borra las que ya no valgan.",
+        "Notes Claude saves on its own in each project. Fix or delete the ones that no longer apply.";
+    instructionsHint:
+        "Escribe aquí tus normas o pulsa «Añadir bloque» para partir de un ejemplo.",
+        "Write your rules here or click \"Add block\" to start from an example.";
+    chooseDocument: "Elige un archivo de la lista.", "Choose a file from the list.";
+    personalAll: "Todos los proyectos", "All projects";
+    notCreated: "sin crear", "not created";
+    addBlock: "Añadir bloque", "Add block";
+    addBlockHelp:
+        "Añade al final unas normas de ejemplo para que las adaptes.",
+        "Adds some example rules at the end for you to adapt.";
+    blockFromSelection: "Crear bloque con la selección...", "Create block from selection...";
+    menuBlocks: "Mis bloques...", "My blocks...";
+    ownBlocks: "Mis bloques", "My blocks";
+    ownBlocksHelp:
+        "Normas tuyas para añadirlas a cualquier CLAUDE.md o regla. Cambiar un bloque no cambia los archivos donde ya lo pusiste.",
+        "Your own rules, ready to add to any CLAUDE.md or rule. Changing a block does not change the files where you already added it.";
+    newBlock: "Bloque nuevo", "New block";
+    blockTitle: "Título", "Title";
+    untitled: "Sin título", "Untitled";
+    blocksIncomplete:
+        "Cada bloque necesita un título distinto y un contenido.",
+        "Every block needs its own title and some content.";
+    blocksSaved: "Bloques guardados", "Blocks saved";
+    newRule: "+ Nueva regla...", "+ New rule...";
+    newRuleHelp:
+        "Un archivo de normas aparte, que puede valer solo para algunos archivos.",
+        "A separate file of rules, which can apply only to some files.";
+    ruleTitle: "Nueva regla", "New rule";
+    ruleFiles: "Archivos...", "Files...";
+    ruleFilesTitle: "Archivos de la regla", "Files for this rule";
+    rulePatterns: "Se usa con estos archivos (uno por línea)", "Used with these files (one per line)";
+    rulePatternsHelp:
+        "*.rs son todos los .rs; src/**/*.{ts,tsx}, los .ts y .tsx de src. Si lo dejas vacío, Claude lee la regla en todas las sesiones.",
+        "*.rs means every .rs file; src/**/*.{ts,tsx}, the .ts and .tsx files in src. If you leave it empty, Claude reads the rule in every session.";
+    ruleApply: "Aplicar", "Apply";
+    ruleCreated: "Regla creada", "Rule created";
+    ruleAlways: "Claude la lee en todas las sesiones.", "Claude reads it in every session.";
+    ruleOnlyWith: "Claude solo la lee al trabajar con", "Claude only reads it when working with";
+    ruleInvalid:
+        "La cabecera no es válida: Claude la ignora y lee la regla siempre. Los patrones van entre comillas.",
+        "The header is not valid: Claude ignores it and always reads the rule. Patterns go in quotes.";
+    documentHistoryHelp:
+        "Copias anteriores a cada cambio. Al elegir una, se carga en el editor sin guardarla.",
+        "Backups from before each change. Choosing one loads it into the editor without saving it.";
+    versionLoaded: "Copia cargada. Falta guardar.", "Backup loaded. Not saved yet.";
+    documentSaved: "Guardado. Claude lo leerá en la próxima sesión.", "Saved. Claude will read it in the next session.";
+    instructionsTooLong:
+        "Es muy largo: gasta más contexto en cada sesión y Claude puede seguirlo peor. Deja solo lo que haga falta siempre.",
+        "It is very long: it uses more context in every session and Claude may follow it less well. Keep only what is always needed.";
+    indexTooLong:
+        "Es muy largo: Claude solo lee el principio de este archivo al empezar.",
+        "It is very long: Claude only reads the beginning of this file when it starts.";
+    localHelp:
+        "Son tus normas para este proyecto. Si usas Git, añade el archivo a .gitignore para no compartirlo.",
+        "These are your own rules for this project. If you use Git, add the file to .gitignore so it is not shared.";
+    deleteFileQuestion: "¿Borrar este archivo?", "Delete this file?";
+    installedPlugins: "Instalados", "Installed";
+    availablePlugins: "Disponibles", "Available";
+    noPlugins: "No tienes plugins instalados.", "You have no plugins installed.";
+    pluginsNote:
+        "Los plugins añaden a Claude Code skills, agentes, hooks o servidores MCP. Los cambios valen desde la próxima sesión.",
+        "Plugins add skills, agents, hooks or MCP servers to Claude Code. Changes apply from the next session.";
+    noCatalog:
+        "No hay ningún catálogo descargado. Escribe /plugin en Claude Code para añadir uno.",
+        "No catalog has been downloaded. Type /plugin in Claude Code to add one.";
+    noPluginResults: "Ningún plugin coincide con la búsqueda.", "No plugins match your search.";
+    install: "Instalar", "Install";
+    installing: "Instalando", "Installing";
+    installQuestion: "¿Instalar este plugin?", "Install this plugin?";
+    installWarning:
+        "Un plugin puede ejecutar programas en tu equipo con tus permisos. Instálalo solo si confías en su autor. Lo descarga tu Claude Code y necesita conexión.",
+        "A plugin can run programs on your computer with your permissions. Install it only if you trust its author. Your Claude Code downloads it and needs a connection.";
+    pluginInstalled: "Plugin instalado", "Plugin installed";
+    claudeSettingsHelp:
+        "Se guardan en tu settings.json personal y valen desde la próxima sesión. Los ajustes propios de un proyecto tienen preferencia.",
+        "Saved in your personal settings.json, applied from the next session. A project's own settings take precedence.";
+    claudeSettingSaved: "Ajuste de Claude Code guardado", "Claude Code setting saved";
+    settingsBroken:
+        "El settings.json de Claude Code no es válido. Corrígelo para poder cambiar aquí los ajustes.",
+        "The Claude Code settings.json is not valid. Fix it to change the settings here.";
+    autoMemory: "Dejar que Claude guarde notas por su cuenta", "Let Claude save notes on its own";
+    autoMemoryHelp:
+        "Apunta lo que aprende de cada proyecto para la próxima vez. Desactivarlo no borra las notas.",
+        "It writes down what it learns about each project for next time. Turning it off does not delete the notes.";
+    claudeAnswers: "Respuestas", "Answers";
+    answerLanguage: "Idioma de las respuestas", "Answer language";
+    answerLanguageHelp: "Por defecto, Claude usa el idioma en el que le escribes.", "By default, Claude uses the language you write in.";
+    outputStyle: "Estilo", "Style";
+    outputStyleHelp: "Cuánto explica y cuánta iniciativa toma.", "How much it explains and how much initiative it takes.";
+    styleConcise: "Conciso", "Concise";
+    styleProactive: "Con iniciativa", "Proactive";
+    styleExplanatory: "Explicativo", "Explanatory";
+    styleLearning: "Para aprender", "Learning";
+    effort: "Esfuerzo", "Effort";
+    effortHelp:
+        "Cuánto razona antes de responder. Más esfuerzo gasta más cuota; no todos los modelos lo admiten.",
+        "How much it reasons before answering. More effort uses more quota; not every model supports it.";
+    effortLow: "Bajo", "Low";
+    effortMedium: "Medio", "Medium";
+    effortHigh: "Alto", "High";
+    effortVeryHigh: "Muy alto", "Very high";
+    otherValue: "Otro", "Other";
+    attribution: "Firmar los commits y las pull requests como Claude", "Sign commits and pull requests as Claude";
+    attributionHelp:
+        "Si lo desactivas, Claude Code no añade «Co-Authored-By» ni su mención en las pull requests.",
+        "If you turn it off, Claude Code adds neither \"Co-Authored-By\" nor its mention in pull requests.";
+    initWithoutFile:
+        "Se usó /init, pero el proyecto no tiene ningún CLAUDE.md.",
+        "/init was used, but the project has no CLAUDE.md.";
+    lastInit: "Último /init", "Last /init";
     write: "Escribirla", "Write it";
     upload: "Subir un fichero", "Upload a file";
     content: "Contenido", "Content";
@@ -333,4 +479,93 @@ texts! {
     add: "Añadir", "Add";
     tagsSaved: "Etiquetas guardadas", "Tags saved";
     restored: "Versión restaurada", "Version restored";
+    agent: "Subagente", "Subagent";
+    agents: "Subagentes", "Subagents";
+    agentsHelp:
+        "Ayudantes a los que Claude encarga una tarea y que trabajan aparte, sin llenar tu conversación. Claude decide cuándo usarlos por su descripción.",
+        "Helpers Claude hands a task to. They work separately, without filling up your conversation. Claude decides when to use them from their description.";
+    noAgents:
+        "No tienes ningún subagente. Pulsa «+ Nuevo subagente» para crear el primero.",
+        "You have no subagents. Click \"+ New subagent\" to create the first one.";
+    newAgent: "+ Nuevo subagente...", "+ New subagent...";
+    newAgentHelp:
+        "Crea un ayudante con sus propias instrucciones y herramientas.",
+        "Creates a helper with its own instructions and tools.";
+    agentTitle: "Nuevo subagente", "New subagent";
+    agentDescriptionHelp:
+        "Di qué hace y cuándo debe usarlo Claude.",
+        "Say what it does and when Claude should use it.";
+    agentReadOnly:
+        "Solo puede leer y buscar, no cambiar archivos ni ejecutar órdenes",
+        "It can only read and search, not change files or run commands";
+    agentBody:
+        "Escribe aquí qué debe hacer, paso a paso, y qué tiene que devolver al terminar.",
+        "Write here what it should do, step by step, and what it must return when it finishes.";
+    agentCreated: "Subagente creado. Falta escribir sus instrucciones.", "Subagent created. Now write its instructions.";
+    agentSaved: "Subagente guardado", "Subagent saved";
+    permissions: "Permisos", "Permissions";
+    permissionsHelp:
+        "Qué puede hacer Claude sin preguntar. Se juntan las reglas de todos los archivos: primero mandan las que bloquean, después las que preguntan y al final las que permiten.",
+        "What Claude can do without asking. The rules in every file are combined: the ones that block come first, then the ones that ask and finally the ones that allow.";
+    onlyWarnings: "Ver solo las que tienen avisos", "Show only the ones with warnings";
+    decisionDeny: "Bloquear", "Block";
+    decisionAsk: "Preguntar", "Ask";
+    decisionAllow: "Permitir", "Allow";
+    reachPersonal: "para ti, en todos los proyectos", "for you, in every project";
+    reachShared: "para todos los que usen el proyecto", "for everyone who uses the project";
+    reachLocal: "solo para ti, en este proyecto", "only for you, in this project";
+    addRule: "Añadir regla...", "Add rule...";
+    noPermissionRules: "Sin reglas.", "No rules.";
+    noRuleWarnings: "Ninguna regla con avisos.", "No rules with warnings.";
+    permissionsBroken:
+        "Este archivo no es válido. Corrígelo para poder cambiar aquí sus reglas.",
+        "This file is not valid. Fix it to change its rules here.";
+    skipsAllPermissions:
+        "Peligroso: defaultMode es bypassPermissions y Claude no pide permiso para casi nada.",
+        "Dangerous: defaultMode is bypassPermissions and Claude asks for permission for almost nothing.";
+    permissionTitle: "Nueva regla de permisos", "New permission rule";
+    permissionRule: "Regla", "Rule";
+    permissionRuleHelp:
+        "Bash(npm test *) son las órdenes que empiezan así; Edit(/src/**), los archivos de src; WebFetch(domain:docs.rs), esa web; Agent(Explore), ese subagente.",
+        "Bash(npm test *) means commands that start like that; Edit(/src/**), the files in src; WebFetch(domain:docs.rs), that website; Agent(Explore), that subagent.";
+    cost: "Contexto", "Context";
+    costHelp:
+        "Lo que Claude lee al empezar, antes de que escribas nada. Es una estimación y no cuenta lo propio de Claude Code ni los servidores MCP. Para la cifra exacta, escribe /context en Claude Code.",
+        "What Claude reads at the start, before you type anything. It is an estimate and leaves out Claude Code's own text and MCP servers. For the exact figure, type /context in Claude Code.";
+    outsideProjects: "Fuera de tus proyectos", "Outside your projects";
+    costInstructions: "Los CLAUDE.md, con los archivos que importan.", "The CLAUDE.md files, with the files they import.";
+    costRules: "Reglas", "Rules";
+    costRulesHelp:
+        "Solo las que se leen siempre. Para ahorrar, indica con qué archivos se usa cada una.",
+        "Only the ones that are always read. To save tokens, say which files each one is for.";
+    costMemory: "El principio del índice de notas.", "The beginning of the notes index.";
+    costSkills: "Lista de skills", "Skill list";
+    costSkillsHelp:
+        "El nombre y la descripción de cada skill activa. El resto se lee solo al usarla.",
+        "The name and description of each enabled skill. The rest is only read when it is used.";
+    costListing:
+        "Claude Code reserva para esta lista el 1 % del contexto. Si no cabe, quita las descripciones de las que menos usas y puede dejar de activarlas. Desactiva las que sobren.",
+        "Claude Code sets aside 1% of the context for this list. If it does not fit, it drops the descriptions of the ones you use least and may stop triggering them. Disable the ones you do not need.";
+    costAgents: "El nombre y la descripción de cada subagente.", "The name and description of each subagent.";
+    menuTrial: "Probar qué skill se activa...", "Test which skill is triggered...";
+    trialTitle: "Probar qué skill se activa", "Test which skill is triggered";
+    trialHelp:
+        "Escribe una petición y Claude dirá qué skill usaría, sin ejecutar nada. Es una predicción: en una sesión real puede elegir otra. No cuenta las integradas en Claude Code.",
+        "Write a request and Claude will say which skill it would use, without running anything. It is a prediction: in a real session it may choose another. The ones built into Claude Code are left out.";
+    trialRequest: "Petición", "Request";
+    trialHint: "Prepara las notas de la próxima versión", "Prepare the notes for the next version";
+    trialPrivacy:
+        "Envía a Claude la petición y el nombre y la descripción de tus skills activas.",
+        "It sends Claude the request and the name and description of your enabled skills.";
+    trialStart: "Probar", "Test";
+    trialWorking: "Claude está eligiendo...", "Claude is choosing...";
+    trialChosen: "Usaría", "It would use";
+    trialNone: "No usaría ninguna skill", "It would not use any skill";
+    trialOthers: "También encajan:", "These also match:";
+    trialNoSkills: "Aquí no hay ninguna skill que Claude pueda elegir.", "There are no skills Claude can choose here.";
+    trialUnreadable: "No se entiende la respuesta de Claude. Vuelve a intentarlo.", "Claude's answer could not be understood. Try again.";
+    menuUpdates: "Buscar actualizaciones...", "Check for updates...";
+    updates: "Actualizaciones", "Updates";
+    updateChecking: "Consultando GitHub...", "Asking GitHub...";
+    updateOpen: "Ir a la descarga", "Go to the download";
 }

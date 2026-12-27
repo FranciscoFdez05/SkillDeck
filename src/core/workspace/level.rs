@@ -14,7 +14,7 @@ impl Level {
         match origin {
             Origin::Personal => Some(Self::Personal),
             Origin::Project(root) => Some(Self::Project(root.clone())),
-            Origin::Synced | Origin::Plugin(_) => None,
+            Origin::Synced | Origin::Plugin(_) | Origin::Builtin => None,
         }
     }
 

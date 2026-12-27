@@ -561,6 +561,30 @@ fn restoresTheWholeBackup() {
 }
 
 #[test]
+fn backsUpAndRestoresAgents() {
+    let fixture = Fixture::new();
+    let agent = "---\nname: revisor\ndescription: x\n---\nx\n";
+    let personal = fixture.write("home/.claude/agents/sub/revisor.md", agent);
+    // El proyecto no tiene ninguna skill, solo un subagente.
+    let own = fixture.write("proyecto/.claude/agents/otro.md", agent);
+    let config = Config { projects: vec![fixture.project.clone()], ..Config::default() };
+    let zip = fixture.root.path().join("copia.zip");
+    fixture.workspace.backupAll(&[], &config, &zip).unwrap();
+    let backup = readBackup(&zip).unwrap();
+    assert!(backup.ignored.is_empty());
+    let keys: Vec<&str> = backup.items.iter().map(|item| item.key.as_str()).collect();
+    assert_eq!(keys, ["sub:revisor", "otro"]);
+    for (item, level, file) in
+        [(&backup.items[0], Level::Personal, &personal), (&backup.items[1], fixture.projectLevel(), &own)]
+    {
+        assert_eq!(fixture.workspace.backupItemState(item, &level), ItemState::Same);
+        fs::remove_file(file).unwrap();
+        fixture.workspace.restoreItem(item, &level, false).unwrap();
+        assert_eq!(fs::read_to_string(file).unwrap(), agent);
+    }
+}
+
+#[test]
 fn readsOldBackupsAndRejectsOtherFiles() {
     let fixture = Fixture::new();
     let write = |files: &[(&str, &str)]| {

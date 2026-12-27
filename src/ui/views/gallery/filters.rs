@@ -16,6 +16,7 @@ pub enum OriginFilter {
     Commands,
     Plugins,
     Synced,
+    Builtin,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -74,9 +75,10 @@ impl Filters {
                     OriginFilter::All => true,
                     OriginFilter::Personal => skill.origin == Origin::Personal,
                     OriginFilter::Projects => matches!(skill.origin, Origin::Project(_)),
-                    OriginFilter::Commands => skill.kind == Kind::Command,
+                    OriginFilter::Commands => skill.kind == Kind::Command && skill.hasFile(),
                     OriginFilter::Plugins => matches!(skill.origin, Origin::Plugin(_)),
                     OriginFilter::Synced => skill.origin == Origin::Synced,
+                    OriginFilter::Builtin => skill.origin == Origin::Builtin,
                 };
                 let stateOk = match self.state {
                     StateFilter::Any => true,
@@ -97,8 +99,11 @@ impl Filters {
                     Origin::Plugin(name) => name.clone(),
                     _ => String::new(),
                 };
-                let haystack =
-                    simplify(&format!("{} {} {} {origin}", skill.command, skill.key, skill.description));
+                let aliases = skill.aliases.join(" ");
+                let haystack = simplify(&format!(
+                    "{} {} {aliases} {} {origin}",
+                    skill.command, skill.key, skill.description
+                ));
                 words.iter().all(|word| haystack.contains(word))
             })
             .collect();

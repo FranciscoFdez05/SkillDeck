@@ -102,6 +102,10 @@ pub fn listFiles(root: &Path, strict: bool) -> CoreResult<Vec<PathBuf>> {
     Ok(found)
 }
 
+pub fn isMarkdown(path: &Path) -> bool {
+    path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("md"))
+}
+
 /// Comprueba que `path` queda dentro de `root` sin usar `..`.
 pub fn ensureInside(root: &Path, path: &Path) -> CoreResult<()> {
     let outside = || CoreError::OutsideRoot(path.to_path_buf());

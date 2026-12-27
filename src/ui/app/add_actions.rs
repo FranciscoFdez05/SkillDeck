@@ -107,6 +107,7 @@ impl SkillDeckApp {
             ctx.input(|input| input.raw.dropped_files.iter().map(|file| file.path().to_path_buf()).collect());
         // Con texto a medio escribir, el archivo lo sustituiría sin avisar.
         let accepts = self.editor.is_none()
+            && self.claude.is_none()
             && match &self.dialog {
                 None | Some(Dialog::Import(_)) => true,
                 Some(Dialog::Add(form)) => form.upload || form.content.trim().is_empty(),

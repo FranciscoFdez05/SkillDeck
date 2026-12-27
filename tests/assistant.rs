@@ -80,3 +80,17 @@ fn realClaudeImprovesASample() {
     assert!(proposal.text.starts_with("---\nname: notas\n") && proposal.text.contains("x-propio: 7"));
     assert_ne!(proposal.text, sample);
 }
+
+/// Usa el Claude Code instalado: `cargo test -- --ignored`. No gasta cuota.
+#[test]
+#[ignore = "necesita Claude Code"]
+fn realClaudeListsItsBuiltins() {
+    let folder = tempfile::tempdir().unwrap();
+    let skills = skilldeck::core::claude::builtins::load(folder.path()).unwrap();
+    let mut names: Vec<&str> = skills.iter().map(|skill| skill.command.as_str()).collect();
+    names.sort_unstable();
+    println!("{}: {}", names.len(), names.join(" "));
+    for expected in ["/init", "/code-review", "/status"] {
+        assert!(names.contains(&expected), "falta {expected}");
+    }
+}

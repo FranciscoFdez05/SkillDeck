@@ -10,6 +10,9 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
 use super::Workspace;
+use crate::core::claude::blocks::OwnBlock;
+use crate::core::claude::documents;
+use crate::core::claude::notes::Place;
 use crate::core::error::{CoreError, CoreResult};
 use crate::core::skill::{Group, Kind, Origin, Skill};
 use crate::core::storage::config::{Config, Language, SortOrder, ThemeChoice};
@@ -27,6 +30,8 @@ pub(super) struct Manifest {
     pub projects: BTreeMap<String, PathBuf>,
     /// Por su ruta dentro de la copia.
     pub skills: BTreeMap<String, SavedSkill>,
+    /// Bloques propios para `CLAUDE.md` y las reglas.
+    pub blocks: Vec<OwnBlock>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,13 +51,27 @@ pub struct SavedSkill {
 }
 
 impl Workspace {
-    /// Guarda en `destination` las skills y comandos del usuario, sin las de
-    /// Anthropic ni las de plugins. Cada carpeta conserva su sitio dentro de
-    /// `.claude`, para poder recuperarla también copiándola. Devuelve cuántas guardó, o
+    /// Guarda en `destination` las skills, comandos, subagentes y bloques del usuario, sin las
+    /// skills de Anthropic ni las de plugins. Cada carpeta conserva su sitio dentro de
+    /// `.claude`, para poder recuperarla también copiándola. Devuelve cuántas skills guardó, o
     /// `Partial` si la copia se hizo pero hubo que omitir un enlace interno.
     pub fn backupAll(&self, skills: &[Skill], config: &Config, destination: &Path) -> CoreResult<usize> {
         let own: Vec<&Skill> = skills.iter().filter(|skill| skill.group() == Group::Own).collect();
-        let projects = projectFolders(&own);
+        let agents: Vec<(Option<PathBuf>, PathBuf)> = documents::agents(&self.claudeDir, &config.projects)
+            .into_iter()
+            .flat_map(|group| {
+                let root = match group.place {
+                    Place::Project(root) => Some(root),
+                    Place::Personal | Place::Unknown(_) => None,
+                };
+                group.documents.into_iter().map(move |document| (root.clone(), document.path))
+            })
+            .collect();
+        let ofSkills = own.iter().filter_map(|skill| match &skill.origin {
+            Origin::Project(root) => Some(root.as_path()),
+            _ => None,
+        });
+        let projects = projectFolders(ofSkills.chain(agents.iter().filter_map(|(root, _)| root.as_deref())));
         // La lista se cierra antes de crear el `.zip`, que podría caer dentro de una skill.
         let mut entries = Vec::new();
         let mut manifest = Manifest {
@@ -63,6 +82,7 @@ impl Workspace {
             }),
             projects: projects.iter().map(|(root, name)| (name.clone(), root.to_path_buf())).collect(),
             skills: BTreeMap::new(),
+            blocks: config.blocks.clone(),
         };
         let mut omitted = None;
         for skill in &own {
@@ -85,6 +105,14 @@ impl Workspace {
             };
             entries.extend(found.into_iter().map(|file| (target.join(&file), inside.join(&file))));
         }
+        for (root, path) in &agents {
+            let (base, folder) = match root {
+                Some(root) => (root.join(".claude"), Path::new("projects").join(&projects[root.as_path()])),
+                None => (self.claudeDir.clone(), PathBuf::from("personal")),
+            };
+            let relative = path.strip_prefix(&base).map_err(|_| CoreError::OutsideRoot(path.clone()))?;
+            entries.push((path.clone(), folder.join(".claude").join(relative)));
+        }
         write(&manifest, &entries, destination)?;
         match omitted {
             Some(link) => Err(CoreError::Partial(Box::new(CoreError::Linked(link)))),
@@ -98,7 +126,9 @@ impl Workspace {
                 (root.join(".claude"), Path::new("projects").join(&projects[root.as_path()]).join(".claude"))
             }
             Origin::Synced => (self.claudeDir.join("skills").join("synced"), "claude.ai".into()),
-            Origin::Personal | Origin::Plugin(_) => (self.claudeDir.clone(), "personal/.claude".into()),
+            Origin::Personal | Origin::Plugin(_) | Origin::Builtin => {
+                (self.claudeDir.clone(), "personal/.claude".into())
+            }
         };
         let target = skill.target();
         let relative =
@@ -108,12 +138,11 @@ impl Workspace {
 }
 
 /// Carpeta de cada proyecto en la copia. Dos proyectos pueden llamarse igual.
-fn projectFolders<'a>(skills: &[&'a Skill]) -> HashMap<&'a Path, String> {
+fn projectFolders<'a>(roots: impl Iterator<Item = &'a Path>) -> HashMap<&'a Path, String> {
     let mut folders = HashMap::new();
     let mut used = BTreeSet::new();
-    for skill in skills {
-        let Origin::Project(root) = &skill.origin else { continue };
-        if folders.contains_key(root.as_path()) {
+    for root in roots {
+        if folders.contains_key(root) {
             continue;
         }
         let base = root.file_name().map_or("project".into(), |name| name.to_string_lossy().into_owned());
@@ -123,7 +152,7 @@ fn projectFolders<'a>(skills: &[&'a Skill]) -> HashMap<&'a Path, String> {
             name = format!("{base}-{number}");
             number += 1;
         }
-        folders.insert(root.as_path(), name);
+        folders.insert(root, name);
     }
     folders
 }

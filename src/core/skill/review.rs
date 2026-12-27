@@ -38,7 +38,7 @@ pub const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 pub const SHELLS: [&str; 2] = ["bash", "powershell"];
 
 /// Órdenes que publican, despliegan o borran.
-const RISKY_COMMANDS: [&str; 30] = [
+pub const RISKY_COMMANDS: [&str; 30] = [
     "git push",
     "git reset --hard",
     "git clean -f",

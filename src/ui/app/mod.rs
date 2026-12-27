@@ -11,8 +11,10 @@ use super::context::ViewContext;
 use super::dialogs::{AddForm, Dialog, Leave};
 use super::i18n::{Texts, textsFor};
 use super::theme;
+use super::views::claude::ClaudePanel;
 use super::views::editor::Editor;
 use super::views::gallery::Filters;
+use crate::core::claude::builtins::Loaded;
 use crate::core::claude::discovery::{Locations, scan};
 use crate::core::claude::usage::{Cost, UsageData};
 use crate::core::skill::Skill;
@@ -23,15 +25,20 @@ use crate::core::storage::marks::Mark;
 use crate::core::workspace::Workspace;
 
 mod add_actions;
+mod builtin_actions;
+mod claude_actions;
 mod cleanup_actions;
 mod dialog_actions;
 mod editor_actions;
 mod gallery_actions;
+mod notes_actions;
 mod restore_actions;
 mod share_actions;
 mod status;
 mod system;
+mod tool_actions;
 
+use claude_actions::Installation;
 use status::Notice;
 pub use system::System;
 
@@ -48,6 +55,9 @@ pub struct SkillDeckApp {
     home: Option<PathBuf>,
     config: Config,
     skills: Vec<Skill>,
+    /// Las integradas en Claude Code, que no están en el disco.
+    builtins: Vec<Skill>,
+    builtinsJob: Option<Receiver<Loaded>>,
     conflicts: Vec<Vec<Conflict>>,
     /// Favorita y etiquetas de cada skill.
     marks: Vec<Mark>,
@@ -66,6 +76,9 @@ pub struct SkillDeckApp {
     /// Desplaza la lista hasta la skill elegida.
     reveal: bool,
     editor: Option<Editor>,
+    /// Pantalla «Claude Code». Nunca está abierta a la vez que el editor.
+    claude: Option<ClaudePanel>,
+    installation: Option<Installation>,
     dialog: Option<Dialog>,
     dialogError: Option<String>,
     notice: Option<Notice>,
@@ -86,6 +99,8 @@ impl SkillDeckApp {
             home: paths.home,
             config,
             skills: Vec::new(),
+            builtins: Vec::new(),
+            builtinsJob: None,
             conflicts: Vec::new(),
             marks: Vec::new(),
             usage: None,
@@ -98,6 +113,8 @@ impl SkillDeckApp {
             selected: None,
             reveal: false,
             editor: None,
+            claude: None,
+            installation: None,
             dialog: None,
             dialogError: None,
             notice: None,
@@ -105,6 +122,7 @@ impl SkillDeckApp {
             allowClose: false,
         };
         app.refresh();
+        app.startBuiltins(ctx);
         app
     }
 
@@ -116,13 +134,15 @@ impl SkillDeckApp {
     pub fn refresh(&mut self) {
         let locations =
             Locations { claudeDir: self.workspace.claudeDir.clone(), projects: self.config.projects.clone() };
-        let result = scan(&locations);
+        let mut result = scan(&locations);
+        self.addBuiltins(&mut result.skills);
         self.conflicts = findConflicts(&result.skills);
         self.skills = result.skills;
         self.latestVersions = vec![OnceCell::new(); self.skills.len()];
         self.assignMarks();
         self.assignUses();
         self.startUsage();
+        self.reloadClaude();
         if let Some(warning) = result.warnings.first() {
             self.notifyError(warning);
         }
@@ -143,13 +163,19 @@ impl SkillDeckApp {
         let ctx = ui.ctx().clone();
         self.handleShortcuts(&ctx);
         self.pollUsage();
+        self.pollBuiltins();
+        self.pollInstallation();
+        self.pollTrial();
+        self.pollUpdate();
         self.handleDrops(&ctx);
 
         self.drawStatus(ui);
-        if self.editor.is_some() {
+        if self.editor.is_some() || self.claude.is_some() {
             let palette = theme::palette(self.config.theme);
             let frame = Frame::new().fill(palette.background).inner_margin(Margin::same(10));
-            CentralPanel::default().frame(frame).show(ui, |ui| self.drawEditor(ui));
+            CentralPanel::default()
+                .frame(frame)
+                .show(ui, |ui| if self.editor.is_some() { self.drawEditor(ui) } else { self.drawClaude(ui) });
         } else {
             self.drawGallery(ui);
         }
@@ -166,7 +192,8 @@ impl SkillDeckApp {
             self.refresh();
         }
         self.wasFocused = focused;
-        let dirty = self.editor.as_ref().is_some_and(Editor::isDirty);
+        let dirty = self.editor.as_ref().is_some_and(Editor::isDirty)
+            || self.claude.as_ref().is_some_and(ClaudePanel::isDirty);
         if closing && dirty && !self.allowClose {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             // Que se vea la pregunta.
@@ -185,10 +212,14 @@ impl SkillDeckApp {
             if pressed(Modifiers::COMMAND, Key::S) {
                 self.saveEditor(false);
             }
+        } else if self.claude.is_some() {
+            if pressed(Modifiers::COMMAND, Key::S) {
+                self.saveDocument(false);
+            }
         } else if pressed(Modifiers::COMMAND, Key::N) {
             self.openAddDialog();
         } else if pressed(Modifiers::NONE, Key::F5) {
-            self.refresh();
+            self.reload(ctx);
         }
     }
 

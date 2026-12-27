@@ -54,9 +54,14 @@ impl SkillDeckApp {
                 self.finish(self.workspace.delete(&skill), texts.deleted);
                 self.carryMarks(&skill, None);
             }
+            DialogAction::Discard(Leave::InClaude) => {
+                self.dialog = None;
+                self.leaveDocument();
+            }
             DialogAction::Discard(leave) => {
                 self.dialog = None;
                 self.editor = None;
+                self.claude = None;
                 self.refresh();
                 if leave == Leave::Quit {
                     self.allowClose = true;
@@ -73,6 +78,8 @@ impl SkillDeckApp {
             }
             DialogAction::Import { level, replace } => self.importPackage(&level, replace),
             DialogAction::Export { skill } => self.exportSkill(&skill),
+            DialogAction::ReplaceOnDisk if self.claude.is_some() => self.saveDocument(true),
+            DialogAction::ReloadFromDisk if self.claude.is_some() => self.reloadOpenDocument(),
             DialogAction::ReplaceOnDisk => self.saveEditor(true),
             DialogAction::ReloadFromDisk => {
                 if let Some(editor) = &mut self.editor {
@@ -100,6 +107,17 @@ impl SkillDeckApp {
                 self.saveConfig();
                 self.refresh();
             }
+            DialogAction::EditNote(path) => self.openClaude(Some(&path)),
+            DialogAction::DeleteDocument(document) => self.deleteDocument(&document),
+            DialogAction::CreateRule { level, name, patterns } => self.createRule(&level, &name, &patterns),
+            DialogAction::CreateAgent => self.createAgent(),
+            DialogAction::AddPermission { path, rule } => self.addPermission(&path, &rule),
+            DialogAction::StartTrial => self.startTrial(ctx),
+            DialogAction::OpenReleases => self.openReleases(),
+            DialogAction::SetRuleFiles(patterns) => self.setRuleFiles(&patterns),
+            DialogAction::SaveBlocks(blocks) => self.saveBlocks(blocks),
+            DialogAction::InstallPlugin(id) => self.installPlugin(ctx, id),
+            DialogAction::OpenFolder(folder) => self.openFolder(&folder),
             DialogAction::OpenBackups => self.openBackups(),
             DialogAction::ChooseProjectFolder(name) => self.chooseProjectFolder(&name),
             DialogAction::DisableSelected => self.disableSelected(),

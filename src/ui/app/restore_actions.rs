@@ -3,6 +3,7 @@
 use eframe::egui;
 
 use super::SkillDeckApp;
+use crate::core::claude::blocks;
 use crate::core::error::CoreError;
 use crate::core::skill::skillId;
 use crate::core::workspace::{ItemState, readBackup, samePath};
@@ -25,6 +26,7 @@ impl SkillDeckApp {
                     states: vec![None; backup.items.len()],
                     selected: vec![false; backup.items.len()],
                     settings: backup.settings.is_some(),
+                    blocks: !backup.blocks.is_empty(),
                     folders,
                     backup,
                 };
@@ -99,6 +101,9 @@ impl SkillDeckApp {
             self.config.theme = settings.theme;
             self.config.sortOrder = settings.sortOrder;
             theme::apply(ctx, settings.theme);
+        }
+        if form.blocks {
+            blocks::merge(&mut self.config.blocks, &form.backup.blocks);
         }
         if failures.is_empty() {
             self.dialogError = None;

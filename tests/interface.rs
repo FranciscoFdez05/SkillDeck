@@ -1,9 +1,9 @@
 // La interfaz real, sin ventana, sobre carpetas temporales.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
@@ -14,7 +14,11 @@ use egui_kittest::{
     Harness,
     kittest::{NodeT, Queryable},
 };
+use skilldeck::core::claude::assistant::AssistantError;
+use skilldeck::core::claude::blocks::OwnBlock;
+use skilldeck::core::claude::builtins::{LoadFn, build};
 use skilldeck::core::storage::config::{Config, Language, ThemeChoice};
+use skilldeck::core::update::UpdateError;
 use skilldeck::ui::app::{Paths, SkillDeckApp, System};
 use tempfile::TempDir;
 
@@ -51,7 +55,11 @@ fn fakeClaude() -> Option<PathBuf> {
 thread_local! {
     /// Lo que se "elige" en las ventanas de abrir y guardar. Cada prueba tiene su hilo.
     static CHOSEN_ZIP: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+    /// Integradas de Claude Code. De entrada, ninguna.
+    static BUILTINS: Cell<LoadFn> = const { Cell::new(|_| Ok(Vec::new())) };
     static CHOSEN_FOLDER: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+    /// `claude` distinto del habitual, si la prueba lo necesita.
+    static OTHER_CLAUDE: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
 }
 
 fn chosenZip() -> Option<PathBuf> {
@@ -65,8 +73,14 @@ const FAKE_SYSTEM: System = System {
     pickSkill: chosenZip,
     pickZip: chosenZip,
     saveZip: |_| chosenZip(),
-    findClaude: fakeClaude,
+    findClaude: || OTHER_CLAUDE.with_borrow(Clone::clone).or_else(fakeClaude),
+    loadBuiltins: |_| Ok(Vec::new()),
+    checkUpdate: || LATEST_VERSION.lock().unwrap().clone(),
+    openPage: |_| Ok(()),
 };
+
+/// Lo que «responde» GitHub. La consulta va en otro hilo.
+static LATEST_VERSION: Mutex<Result<String, UpdateError>> = Mutex::new(Err(UpdateError::NoRelease));
 
 struct Fixture {
     root: TempDir,
@@ -115,7 +129,8 @@ impl Fixture {
                         dataDir: dataDir.clone(),
                         home: Some(home.clone()),
                     };
-                    SkillDeckApp::new(ui.ctx(), paths, FAKE_SYSTEM)
+                    let system = System { loadBuiltins: BUILTINS.get(), ..FAKE_SYSTEM };
+                    SkillDeckApp::new(ui.ctx(), paths, system)
                 });
                 // Como en la aplicación: un cuadro si ninguna fuente tiene el carácter.
                 ui.ctx().set_missing_glyph_policy(MissingGlyphPolicy::Tofu);
@@ -347,6 +362,42 @@ fn separatesOwnSkillsFromClaudeOnes() {
 }
 
 #[test]
+fn showsTheSkillsBuiltIntoClaudeCode() {
+    BUILTINS.set(|_| {
+        Ok(vec![
+            build("init", "", Vec::new(), "Initialize a new CLAUDE.md file"),
+            build("usage", "", vec!["cost".into()], "Show session cost"),
+            build("changelog", "", Vec::new(), "Browse the release notes"),
+        ])
+    });
+    let fixture = Fixture::new(Language::Spanish, ThemeChoice::Dark);
+    let mut harness = fixture.open(1240.0, 2000.0, false);
+    // `changelog` no sale: Claude Code usa la personal, que se llama igual.
+    openTab(&mut harness, "Base de Claude (2)");
+    assert_eq!(rowNames(&harness), ["/init", "/usage"]);
+
+    harness.get_by_role_and_label(Role::ListItem, "/usage").click();
+    harness.run_steps(3);
+    assert!(harness.query_by_label("Origen: Integrada").is_some());
+    assert!(harness.query_by_label("También: /cost").is_some());
+    for label in ["Ver", "Abrir carpeta", "Borrar"] {
+        let button = harness.get_by_role_and_label(Role::Button, label);
+        assert!(button.accesskit_node().is_disabled(), "{label}");
+    }
+    typeInto(&mut harness, Role::TextInput, "cost");
+    assert_eq!(rowNames(&harness), ["/usage"]);
+}
+
+#[test]
+fn saysWhenClaudeCodeDoesNotAnswer() {
+    BUILTINS.set(|_| Err(AssistantError::Unreadable));
+    let fixture = Fixture::new(Language::Spanish, ThemeChoice::Dark);
+    let harness = fixture.open(1240.0, 2000.0, false);
+    assert!(harness.query_by_label_contains("integradas de Claude Code").is_some());
+    assert!(!rowNames(&harness).is_empty());
+}
+
+#[test]
 fn searchIgnoresAccentsAndFilters() {
     let fixture = Fixture::new(Language::Spanish, ThemeChoice::Dark);
     let mut harness = fixture.open(1240.0, 2000.0, false);
@@ -529,10 +580,7 @@ fn refreshingReadsTheUsageAgain() {
         let used = logs::typed("changelog", &format!("2026-12-{day}T10:00:00.000Z"), "C:/x");
         fixture.write(&format!("home/.claude/projects/p/{day}.jsonl"), &logs::lines(&[used]));
         harness.key_press(Key::F5);
-        harness.run_steps(2);
-        std::thread::sleep(Duration::from_millis(100));
-        harness.run_steps(2);
-        assert!(harness.query_by_label_contains(expected).is_some(), "falta «{expected}»");
+        waitFor(&mut harness, |harness| harness.query_by_label_contains(expected).is_some());
     }
 }
 
@@ -723,6 +771,52 @@ fn showsAndSortsByUsage() {
     harness.run_steps(3);
     click(&mut harness, "970,5 k");
     assert!(harness.query_by_label_contains("Medido en 6 de 8 usos").is_some());
+}
+
+/// Un proyecto con `CLAUDE.md`, `/init` y memoria, y otro solo con memoria.
+fn writeNotes(fixture: &Fixture) {
+    for (name, command) in [("tienda-web", "init"), ("blog", "otra")] {
+        let root = fixture.path("home/proyectos").join(name);
+        let text = root.to_string_lossy().into_owned();
+        let folder: String = text.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+        let folder = format!("home/.claude/projects/{folder}");
+        let entries = [logs::typed(command, "2026-12-20T10:30:00.000Z", &text)];
+        fixture.write(&format!("{folder}/a.jsonl"), &logs::lines(&entries));
+        fixture.write(
+            &format!("{folder}/memory/MEMORY.md"),
+            &format!("- [Estilo](estilo.md): notas de {name}\n"),
+        );
+        let note = "---\nname: estilo\ndescription: Cómo escribir los textos\n---\n\nFrases cortas y sin anglicismos.\n";
+        fixture.write(&format!("{folder}/memory/estilo.md"), note);
+    }
+    let instructions = "# CLAUDE.md\n\n## Comandos\n\n- Compilar: `npm run build`\n- Pruebas: `npm test`\n\n## Convenciones\n\nLos componentes van en `src/components`, uno por archivo.\n";
+    fixture.write("home/proyectos/tienda-web/CLAUDE.md", instructions);
+}
+
+#[test]
+fn showsWhatClaudeKnowsOfEachProject() {
+    let fixture = Fixture::new(Language::Spanish, ThemeChoice::Light);
+    let mut harness = fixture.open(1240.0, 900.0, false);
+    click(&mut harness, "Memoria de Claude");
+    assert!(harness.query_by_label_contains("Ningún proyecto tiene un CLAUDE.md").is_some());
+    click(&mut harness, "Cerrar");
+    writeNotes(&fixture);
+    harness.key_press(Key::F5);
+    harness.run_steps(2);
+    std::thread::sleep(Duration::from_millis(300));
+    harness.run_steps(2);
+    click(&mut harness, "Memoria de Claude");
+    harness.run_steps(4);
+    assert!(harness.query_by_label_contains("npm run build").is_some());
+    assert!(harness.query_by_label_contains("Último /init: 20 dic 2026").is_some());
+    assert!(harness.query_by_label("blog").is_none(), "no tiene CLAUDE.md");
+    harness.get_by_role_and_label(Role::RadioButton, "/memory · MEMORY.md (2)").click();
+    harness.run_steps(4);
+    assert!(harness.query_by_label_contains("notas de tienda-web").is_some(), "sigue en el mismo");
+    click(&mut harness, "blog");
+    assert!(harness.query_by_label_contains("notas de blog").is_some());
+    click(&mut harness, "estilo.md");
+    assert!(harness.query_by_label_contains("Frases cortas").is_some());
 }
 
 /// Deja `revisar-textos` antigua y sin usos, y abre la limpieza.
@@ -998,6 +1092,19 @@ fn rendersScreens() {
     openCleanup(&unused, &mut harness);
     save(&mut harness, "cleanup-narrow.png");
 
+    let noted = Fixture::new(Language::Spanish, ThemeChoice::Light);
+    writeNotes(&noted);
+    let mut harness = noted.open(1240.0, 760.0, true);
+    click(&mut harness, "Memoria de Claude");
+    save(&mut harness, "notes.png");
+    harness.get_by_role_and_label(Role::RadioButton, "/memory · MEMORY.md (2)").click();
+    harness.run_steps(4);
+    click(&mut harness, "estilo.md");
+    save(&mut harness, "notes-memory.png");
+    let mut harness = noted.open(620.0, 480.0, true);
+    click(&mut harness, "Memoria de Claude");
+    save(&mut harness, "notes-narrow.png");
+
     let lost = Fixture::new(Language::Spanish, ThemeChoice::Light);
     loseEverythingAfterBackup(&lost);
     let mut harness = lost.open(1240.0, 760.0, true);
@@ -1049,4 +1156,495 @@ fn realTrashReceivesTheFolder() {
         .collect();
     assert_eq!(items.len(), 1);
     trash::os_limited::purge_all(items).unwrap();
+}
+
+/// Catálogo con un plugin instalado y otro por instalar.
+fn writePlugins(fixture: &Fixture) {
+    let catalog = fixture.path("catalogo");
+    let known = serde_json::json!({"oficial": {"installLocation": catalog}}).to_string();
+    fixture.write("home/.claude/plugins/known_marketplaces.json", &known);
+    fixture.write(
+        "home/.claude/plugins/installed_plugins.json",
+        r#"{"plugins": {"formato@oficial": [{"scope": "user"}]}}"#,
+    );
+    fixture.write(
+        "catalogo/.claude-plugin/marketplace.json",
+        r#"{"plugins": [{"name": "formato", "description": "x"},
+            {"name": "revisor", "description": "Revisa los cambios antes de cada commit."},
+            {"name": "traductor", "description": "Traduce los textos de la interfaz."}]}"#,
+    );
+}
+
+#[test]
+fn writesTheInstructionsForClaude() {
+    let fixture = Fixture::new(Language::Spanish, ThemeChoice::Light);
+    let mut harness = fixture.open(1240.0, 900.0, false);
+    click(&mut harness, "Configurar Claude");
+    typeInto(&mut harness, Role::MultilineTextInput, "# Mis normas\n");
+    click(&mut harness, "Añadir bloque");
+    click(&mut harness, "Comentarios");
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::S);
+    harness.run_steps(4);
+    let saved = fixture.read("home/.claude/CLAUDE.md");
+    assert!(saved.starts_with("# Mis normas\n\n## Comentarios\n\n- En español"), "{saved}");
+
+    // Cambiar de archivo pregunta antes de perder lo escrito.
+    typeInto(&mut harness, Role::MultilineTextInput, "a medias");
+    click(&mut harness, "CLAUDE.md (sin crear)");
+    harness.get_by_label("¿Salir sin guardar?");
+    click(&mut harness, "Cancelar");
+    assert!(hasText(&harness, "a medias"));
+    click(&mut harness, "CLAUDE.md (sin crear)");
+    click(&mut harness, "Descartar cambios");
+    typeInto(&mut harness, Role::MultilineTextInput, "del proyecto\n");
+    // Si aparece otro mientras tanto, pregunta antes de reemplazarlo.
+    fixture.write("home/proyectos/tienda-web/CLAUDE.md", "de fuera");
+    click(&mut harness, "Guardar");
+    assert_eq!(fixture.read("home/proyectos/tienda-web/CLAUDE.md"), "de fuera");
+    click(&mut harness, "Reemplazar");
+    assert_eq!(fixture.read("home/proyectos/tienda-web/CLAUDE.md"), "del proyecto\n");
+    assert_eq!(fixture.read("home/.claude/CLAUDE.md"), saved);
+    click(&mut harness, "Volver");
+    harness.get_by_role_and_label(Role::ListItem, "/revisar-textos");
+}
+
+#[test]
+fn editsAndDeletesMemory() {
+    let fixture = Fixture::new(Language::Spanish, ThemeChoice::Light);
+    writeNotes(&fixture);
+    let mut harness = fixture.open(1240.0, 900.0, false);
+    // Desde el visor se llega al mismo archivo.
+    click(&mut harness, "Memoria de Claude");
+    harness.run_steps(4);
+    harness.get_by_role_and_label(Role::RadioButton, "/memory · MEMORY.md (2)").click();
+    harness.run_steps(4);
+    click(&mut harness, "estilo.md");
+    harness.get_all_by_role_and_label(Role::Button, "Editar").last().unwrap().click();
+    harness.run_steps(4);
+    let note =
+        "---\nname: estilo\ndescription: Cómo escribir los textos\n---\n\nFrases cortas y sin anglicismos.\n";
+    assert!(hasText(&harness, note));
+    let index = || {
+        let folders = fixture.path("home/.claude/projects").read_dir().unwrap().flatten();
+        folders
+            .map(|folder| fs::read_to_string(folder.path().join("memory/MEMORY.md")).unwrap())
+            .collect::<String>()
+    };
+    let before = index().matches("estilo.md").count();
+    click(&mut harness, "Borrar");
+    harness.get_by_label("¿Borrar este archivo?");
+    click(&mut harness, "Borrar");
+    assert_eq!(index().matches("estilo.md").count(), before - 1);
+}
+
+#[test]
+fn changesClaudeSettingsAndPlugins() {
+    let fixture = Fixture::new(Language::Spanish, ThemeChoice::Light);
+    writePlugins(&fixture);
+    fixture.write("home/.claude/settings.json", "{\n  \"hooks\": {}\n}\n");
+    let mut harness = fixture.open(1240.0, 900.0, false);
+    click(&mut harness, "Configurar Claude");
+    openTab(&mut harness, "Ajustes");
+    for label in
+        ["Firmar los commits y las pull requests como Claude", "Dejar que Claude guarde notas por su cuenta"]
+    {
+        harness.get_by_role_and_label(Role::CheckBox, label).click();
+        harness.run_steps(4);
+    }
+    openTab(&mut harness, "Plugins");
+    harness.get_by_role_and_label(Role::CheckBox, "formato@oficial").click();
+    harness.run_steps(4);
+    let settings: serde_json::Value =
+        serde_json::from_str(&fixture.read("home/.claude/settings.json")).unwrap();
+    assert_eq!(
+        settings,
+        serde_json::json!({"hooks": {}, "attribution": {"commit": "", "pr": ""},
+            "autoMemoryEnabled": false, "enabledPlugins": {"formato@oficial": false}})
+    );
+    typeInto(&mut harness, Role::TextInput, "commit");
+    assert!(harness.query_by_label("traductor@oficial").is_none());
+    click(&mut harness, "Instalar");
+    assert!(harness.query_by_label_contains("ejecutar programas en tu equipo").is_some());
+    click(&mut harness, "Cancelar");
+}
+
+#[test]
+#[ignore = "genera imágenes"]
+fn rendersClaudeScreens() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/ui");
+    fs::create_dir_all(&folder).unwrap();
+    let save = |harness: &mut Harness<'static, App>, name: &str| {
+        harness.run_steps(12);
+        harness.render().unwrap().save(folder.join(name)).unwrap();
+    };
+    for (theme, width, height, suffix) in
+        [(ThemeChoice::Light, 1240.0, 760.0, ""), (ThemeChoice::Dark, 620.0, 480.0, "-narrow")]
+    {
+        let fixture = Fixture::new(Language::Spanish, theme);
+        writeNotes(&fixture);
+        writePlugins(&fixture);
+        let mut harness = fixture.open(width, height, true);
+        save(&mut harness, &format!("claude-gallery{suffix}.png"));
+        click(&mut harness, "Configurar Claude");
+        save(&mut harness, &format!("claude-empty{suffix}.png"));
+        for block in ["Forma de actuar", "Clases y estructura", "Comentarios"] {
+            click(&mut harness, "Añadir bloque");
+            if block == "Comentarios" {
+                save(&mut harness, &format!("claude-blocks{suffix}.png"));
+            }
+            click(&mut harness, block);
+        }
+        save(&mut harness, &format!("claude-text{suffix}.png"));
+        click(&mut harness, "Guardar");
+        for (tab, name) in [("Memoria", "memory"), ("Plugins", "plugins"), ("Ajustes", "settings")] {
+            openTab(&mut harness, tab);
+            save(&mut harness, &format!("claude-{name}{suffix}.png"));
+        }
+    }
+}
+
+#[test]
+fn createsRulesForSomeFiles() {
+    let fixture = Fixture::new(Language::Spanish, ThemeChoice::Light);
+    let mut harness = fixture.open(1240.0, 900.0, false);
+    click(&mut harness, "Configurar Claude");
+    // La segunda es la del proyecto.
+    click(&mut harness, "+ Nueva regla...");
+    harness.run_steps(4);
+    writeInField(&mut harness, Role::TextInput, "Nombre", "rust");
+    let patterns = "Se usa con estos archivos (uno por línea)";
+    writeInField(&mut harness, Role::MultilineTextInput, patterns, "*.rs\nsrc\\**");
+    click(&mut harness, "Crear");
+    let file = "home/proyectos/tienda-web/.claude/rules/rust.md";
+    assert_eq!(fixture.read(file), "---\npaths:\n  - \"*.rs\"\n  - \"src/**\"\n---\n\n# rust\n");
+    assert!(harness.query_by_label("Claude solo la lee al trabajar con: *.rs · src/**").is_some());
+
+    // Los archivos se cambian en el editor y no se escriben hasta guardar.
+    click(&mut harness, "Archivos...");
+    harness.run_steps(4);
+    // Escribir un texto vacío no borra lo que hay.
+    writeInField(&mut harness, Role::MultilineTextInput, patterns, " ");
+    click(&mut harness, "Aplicar");
+    assert!(harness.query_by_label("Claude la lee en todas las sesiones.").is_some());
+    assert!(fixture.read(file).contains("*.rs"));
+    click(&mut harness, "Guardar");
+    assert_eq!(fixture.read(file), "# rust\n");
+}
+
+#[test]
+fn keepsOwnBlocksToUseThemAgain() {
+    let fixture = Fixture::new(Language::Spanish, ThemeChoice::Light);
+    let mut harness = fixture.open(1240.0, 900.0, false);
+    click(&mut harness, "Configurar Claude");
+    typeInto(&mut harness, Role::MultilineTextInput, "## Mi estilo\n\n- Sin tabuladores.\n");
+    harness.get_by_role(Role::MultilineTextInput).focus();
+    harness.run_steps(2);
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    harness.run_steps(2);
+    click(&mut harness, "Añadir bloque");
+    click(&mut harness, "Crear bloque con la selección...");
+    harness.run_steps(4);
+    click(&mut harness, "Guardar");
+    let saved = Config::load(&fixture.path("data")).blocks;
+    assert_eq!((saved[0].title.as_str(), saved[0].text.as_str()), ("Mi estilo", "- Sin tabuladores."));
+
+    // Sirve en otro archivo.
+    click(&mut harness, "CLAUDE.md (sin crear)");
+    click(&mut harness, "Descartar cambios");
+    click(&mut harness, "Añadir bloque");
+    click(&mut harness, "Mi estilo");
+    click(&mut harness, "Guardar");
+    assert_eq!(fixture.read("home/proyectos/tienda-web/CLAUDE.md"), "## Mi estilo\n\n- Sin tabuladores.\n");
+
+    // No se guardan a medias ni con el mismo título.
+    click(&mut harness, "Añadir bloque");
+    click(&mut harness, "Mis bloques...");
+    harness.run_steps(4);
+    click(&mut harness, "Bloque nuevo");
+    writeInField(&mut harness, Role::TextInput, "Título", "mi estilo");
+    writeInField(&mut harness, Role::MultilineTextInput, "Contenido", "otro");
+    assert!(harness.query_by_label_contains("necesita un título distinto").is_some());
+    click(&mut harness, "Quitar");
+    click(&mut harness, "Quitar");
+    click(&mut harness, "Guardar");
+    assert!(Config::load(&fixture.path("data")).blocks.is_empty());
+}
+
+#[test]
+#[ignore = "genera imágenes"]
+fn rendersRulesAndBlocks() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/ui");
+    fs::create_dir_all(&folder).unwrap();
+    let save = |harness: &mut Harness<'static, App>, name: &str| {
+        harness.run_steps(12);
+        harness.render().unwrap().save(folder.join(name)).unwrap();
+    };
+    for (theme, width, height, suffix) in
+        [(ThemeChoice::Light, 1240.0, 760.0, ""), (ThemeChoice::Dark, 620.0, 480.0, "-narrow")]
+    {
+        let fixture = Fixture::new(Language::Spanish, theme);
+        let mut harness = fixture.open(width, height, true);
+        click(&mut harness, "Configurar Claude");
+        // La del proyecto no se ve entera en la ventana estrecha.
+        harness.get_all_by_role_and_label(Role::Button, "+ Nueva regla...").next().unwrap().click();
+        harness.run_steps(3);
+        harness.run_steps(4);
+        writeInField(&mut harness, Role::TextInput, "Nombre", "rust");
+        let patterns = "Se usa con estos archivos (uno por línea)";
+        writeInField(&mut harness, Role::MultilineTextInput, patterns, "*.rs");
+        save(&mut harness, &format!("rule-new{suffix}.png"));
+        click(&mut harness, "Crear");
+        save(&mut harness, &format!("rule-open{suffix}.png"));
+        click(&mut harness, "Añadir bloque");
+        save(&mut harness, &format!("blocks-menu{suffix}.png"));
+        click(&mut harness, "Mis bloques...");
+        harness.run_steps(4);
+        writeInField(&mut harness, Role::TextInput, "Título", "Mi estilo");
+        writeInField(&mut harness, Role::MultilineTextInput, "Contenido", "- Sin tabuladores.");
+        save(&mut harness, &format!("blocks{suffix}.png"));
+    }
+}
+
+#[test]
+fn backsUpAndRestoresOwnBlocks() {
+    let block = |title: &str, text: &str| OwnBlock { title: title.into(), text: text.into() };
+    // Sin ninguna skill también se puede guardar la copia.
+    let fixture = Fixture::with(Language::Spanish, ThemeChoice::Light, &[]);
+    let data = fixture.path("data");
+    let setBlocks = |blocks: Vec<OwnBlock>| Config { blocks, ..Config::load(&data) }.save(&data).unwrap();
+    setBlocks(vec![block("Estilo", "- Sin tabuladores."), block("Git", "- En español.")]);
+    CHOSEN_ZIP.set(Some(fixture.path("copia.zip")));
+    let mut harness = fixture.open(1240.0, 900.0, false);
+    click(&mut harness, "Archivo");
+    harness.get_by_label_contains("Guardar copia de mis skills").click();
+    harness.run_steps(3);
+    assert!(harness.query_by_label("Copia de seguridad guardada").is_some());
+    drop(harness);
+
+    let mine = block("Estilo", "- Otro.");
+    setBlocks(vec![mine.clone()]);
+    let mut harness = fixture.open(1240.0, 900.0, false);
+    openRestore(&mut harness);
+    let label = "Añadir también mis bloques (2)";
+    harness.get_by_role_and_label(Role::CheckBox, label).click();
+    harness.run_steps(3);
+    click(&mut harness, "Restaurar");
+    assert_eq!(Config::load(&data).blocks, std::slice::from_ref(&mine), "sin marcar no se añaden");
+    openRestore(&mut harness);
+    click(&mut harness, "Restaurar");
+    let expected = [mine, block("Estilo (2)", "- Sin tabuladores."), block("Git", "- En español.")];
+    assert_eq!(Config::load(&data).blocks, expected);
+}
+
+/// El nombre accesible de una opción lleva también su atajo.
+fn chooseMenu(harness: &mut Harness<'static, App>, menu: &str, item: &str) {
+    click(harness, menu);
+    harness.get_by_label_contains(item).click();
+    harness.run_steps(4);
+}
+
+/// Repite `check` hasta que se cumpla, dejando avanzar a los otros hilos.
+fn waitFor(harness: &mut Harness<'static, App>, check: impl Fn(&Harness<'static, App>) -> bool) {
+    let started = Instant::now();
+    while !check(harness) {
+        assert!(started.elapsed() < Duration::from_secs(20), "no llega la respuesta");
+        std::thread::sleep(Duration::from_millis(20));
+        harness.run_steps(2);
+    }
+    // El diálogo cambia de tamaño y se vuelve a centrar.
+    harness.run_steps(4);
+}
+
+#[test]
+fn createsReviewsAndDeletesAgents() {
+    let fixture = Fixture::new(Language::Spanish, ThemeChoice::Light);
+    let mut harness = fixture.open(1240.0, 900.0, false);
+    click(&mut harness, "Configurar Claude");
+    openTab(&mut harness, "Subagentes");
+    assert!(harness.query_by_label_contains("No tienes ningún subagente").is_some());
+    // La última es la del proyecto.
+    click(&mut harness, "+ Nuevo subagente...");
+    harness.run_steps(4);
+    writeInField(&mut harness, Role::TextInput, "Nombre", "revisor");
+    writeInField(&mut harness, Role::MultilineTextInput, "Descripción", "Revisa: el código");
+    harness
+        .get_by_role_and_label(
+            Role::CheckBox,
+            "Solo puede leer y buscar, no cambiar archivos ni ejecutar órdenes",
+        )
+        .click();
+    harness.run_steps(3);
+    click(&mut harness, "Crear");
+    let file = "home/proyectos/tienda-web/.claude/agents/revisor.md";
+    let created = fixture.read(file);
+    let header = "---\nname: revisor\ndescription: \"Revisa: el código\"\ntools: Read, Grep, Glob\n---\n\n";
+    assert!(created.starts_with(header), "{created}");
+    assert!(hasText(&harness, &created));
+
+    // Avisa mientras se escribe, antes de guardar.
+    typeInto(&mut harness, Role::MultilineTextInput, "# Sin cabecera");
+    assert!(harness.query_by_label_contains("Falta el campo name").is_some());
+    typeInto(&mut harness, Role::MultilineTextInput, "---\nname: otro\ndescription: x\n---\nHaz algo.\n");
+    assert!(harness.query_by_label_contains("Falta el campo name").is_none());
+    click(&mut harness, "Guardar");
+    assert!(fixture.read(file).contains("name: otro"));
+
+    // Otro archivo del mismo sitio con ese nombre.
+    fixture.write(
+        "home/proyectos/tienda-web/.claude/agents/sub/copia.md",
+        "---\nname: otro\ndescription: y\n---\nx\n",
+    );
+    openTab(&mut harness, "Permisos");
+    click(&mut harness, "Volver");
+    click(&mut harness, "Configurar Claude");
+    openTab(&mut harness, "Subagentes");
+    assert!(harness.query_by_label_contains("Tiene el mismo nombre que").is_some());
+    click(&mut harness, "Borrar");
+    click(&mut harness, "Borrar");
+    assert!(!fixture.path(file).exists());
+}
+
+#[test]
+fn changesPermissionRules() {
+    let fixture = Fixture::new(Language::Spanish, ThemeChoice::Light);
+    let original = "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(ls *)\",\n      \"Bash(python *)\"\n    ]\n  }\n}\n";
+    fixture.write("home/.claude/settings.json", original);
+    let mut harness = fixture.open(1240.0, 900.0, false);
+    click(&mut harness, "Configurar Claude");
+    openTab(&mut harness, "Permisos");
+    assert!(harness.query_by_label_contains("con python se puede ejecutar cualquier cosa").is_some());
+    harness.get_by_role_and_label(Role::CheckBox, "Ver solo las que tienen avisos").click();
+    harness.run_steps(3);
+    assert!(harness.query_by_label("Bash(ls *)").is_none());
+    // Solo queda a la vista la peligrosa.
+    click(&mut harness, "Quitar");
+    let after = original.replace(",\n      \"Bash(python *)\"", "");
+    assert_eq!(fixture.read("home/.claude/settings.json"), after);
+
+    // El último botón es el de los ajustes locales del proyecto.
+    click(&mut harness, "Añadir regla...");
+    harness.run_steps(4);
+    harness.get_by_role_and_label(Role::RadioButton, "Bloquear").click();
+    harness.run_steps(3);
+    writeInField(&mut harness, Role::TextInput, "Regla", "Write(src/**)");
+    assert!(harness.query_by_label_contains("usa Edit(ruta)").is_some());
+    click(&mut harness, "Añadir");
+    let local = "home/proyectos/tienda-web/.claude/settings.local.json";
+    assert!(!fixture.path(local).exists(), "una regla que no sirve no se guarda");
+    writeInField(&mut harness, Role::TextInput, "Regla", "Bash(git push *)");
+    click(&mut harness, "Añadir");
+    let saved: serde_json::Value = serde_json::from_str(&fixture.read(local)).unwrap();
+    assert_eq!(saved, serde_json::json!({"permissions": {"deny": ["Bash(git push *)"]}}));
+}
+
+#[test]
+fn showsWhatEachSessionReads() {
+    let fixture = Fixture::new(Language::Spanish, ThemeChoice::Light);
+    fixture.write("home/.claude/CLAUDE.md", &"a".repeat(700));
+    let mut harness = fixture.open(1240.0, 900.0, false);
+    click(&mut harness, "Configurar Claude");
+    openTab(&mut harness, "Contexto");
+    assert!(harness.query_by_label("Instrucciones · 200").is_some());
+    assert!(harness.query_by_label("/pruebas-e2e").is_none());
+    openTab(&mut harness, "tienda-web");
+    assert!(harness.query_by_label("/pruebas-e2e").is_some());
+    // Lleva a la skill o al archivo.
+    click(&mut harness, "/pruebas-e2e");
+    harness.run_steps(3);
+    harness.get_by_role_and_label(Role::ListItem, "/pruebas-e2e");
+    click(&mut harness, "Configurar Claude");
+    openTab(&mut harness, "Contexto");
+    click(&mut harness, "~/.claude/CLAUDE.md");
+    assert!(hasText(&harness, &"a".repeat(700)));
+}
+
+#[test]
+fn triesWhichSkillIsTriggered() {
+    let fixture = Fixture::new(Language::Spanish, ThemeChoice::Light);
+    let folder = fixture.path("claude-de-prueba");
+    fs::create_dir_all(&folder).unwrap();
+    let choice = r#"{"skill": "changelog", "reason": "Habla de versiones.", "others": ["revisar-textos"]}"#;
+    OTHER_CLAUDE.set(Some(fake_claude::saying(&folder, choice)));
+    let mut harness = fixture.open(1240.0, 900.0, false);
+    chooseMenu(&mut harness, "Herramientas", "Probar qué skill se activa...");
+    writeInField(&mut harness, Role::MultilineTextInput, "Petición", "Prepara la versión");
+    click(&mut harness, "Probar");
+    waitFor(&mut harness, |harness| harness.query_by_label("Usaría /changelog").is_some());
+    assert!(harness.query_by_label("También encajan: /revisar-textos").is_some());
+    let received = fs::read_to_string(folder.join("received.txt")).unwrap();
+    assert!(received.contains("Prepara la versión") && received.contains("revisar-textos"));
+    assert!(!received.contains("pruebas-e2e"), "es de un proyecto que no se ha elegido");
+    click(&mut harness, "Ver en la lista");
+    assert!(harness.query_by_label("Usaría /changelog").is_none());
+    assert!(rowNames(&harness).contains(&"/changelog".to_owned()));
+}
+
+#[test]
+fn checksForUpdatesOnlyWhenAsked() {
+    let fixture = Fixture::new(Language::Spanish, ThemeChoice::Light);
+    let mut harness = fixture.open(1240.0, 900.0, false);
+    let current = env!("CARGO_PKG_VERSION");
+    for (answer, expected, button) in [
+        (Ok("999.0.0".to_owned()), "Hay una versión nueva: 999.0.0", "Ir a la descarga"),
+        (Ok(current.to_owned()), "Tienes la última versión", "Cerrar"),
+        (Err(UpdateError::Failed("sin red".into())), "sin red", "Cerrar"),
+    ] {
+        *LATEST_VERSION.lock().unwrap() = answer;
+        chooseMenu(&mut harness, "Ayuda", "Buscar actualizaciones...");
+        waitFor(&mut harness, |harness| harness.query_by_label_contains(expected).is_some());
+        click(&mut harness, button);
+        assert!(harness.query_by_label_contains(expected).is_none());
+    }
+}
+
+#[test]
+#[ignore = "genera imágenes"]
+fn rendersNewTools() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/ui");
+    fs::create_dir_all(&folder).unwrap();
+    let save = |harness: &mut Harness<'static, App>, name: &str| {
+        harness.run_steps(12);
+        harness.render().unwrap().save(folder.join(name)).unwrap();
+    };
+    for (theme, width, height, suffix) in
+        [(ThemeChoice::Light, 1240.0, 760.0, ""), (ThemeChoice::Dark, 620.0, 480.0, "-narrow")]
+    {
+        let fixture = Fixture::new(Language::Spanish, theme);
+        fixture.write("home/.claude/CLAUDE.md", &"- Una norma.\n".repeat(60));
+        fixture.write(
+            "home/.claude/agents/revisor.md",
+            "---\nname: revisor\ndescription: Revisa los cambios antes de cada commit.\ncolor: negro\n---\n\nMira el diff.\n",
+        );
+        fixture.write(
+            "home/.claude/settings.json",
+            r#"{"permissions": {"deny": ["Read(.env)"], "ask": ["Bash(git push *)"], "allow": ["Bash(npm test *)", "Bash(python *)", "Write(src/**)"]}}"#,
+        );
+        let choice = r#"{"skill": "changelog", "reason": "La petición habla de preparar una versión.", "others": ["revisar-textos"]}"#;
+        let claude = fixture.path("claude-de-prueba");
+        fs::create_dir_all(&claude).unwrap();
+        OTHER_CLAUDE.set(Some(fake_claude::saying(&claude, choice)));
+        let mut harness = fixture.open(width, height, true);
+        click(&mut harness, "Configurar Claude");
+        for (tab, name) in [("Subagentes", "agents"), ("Permisos", "permissions"), ("Contexto", "cost")] {
+            openTab(&mut harness, tab);
+            save(&mut harness, &format!("tool-{name}{suffix}.png"));
+        }
+        openTab(&mut harness, "Permisos");
+        harness.get_all_by_role_and_label(Role::Button, "Añadir regla...").next().unwrap().click();
+        harness.run_steps(4);
+        writeInField(&mut harness, Role::TextInput, "Regla", "Bash(git *)");
+        save(&mut harness, &format!("tool-rule{suffix}.png"));
+        click(&mut harness, "Cancelar");
+        openTab(&mut harness, "Subagentes");
+        harness.get_all_by_role_and_label(Role::Button, "+ Nuevo subagente...").next().unwrap().click();
+        harness.run_steps(4);
+        save(&mut harness, &format!("tool-agent-new{suffix}.png"));
+        click(&mut harness, "Cancelar");
+        click(&mut harness, "Volver");
+        chooseMenu(&mut harness, "Herramientas", "Probar qué skill se activa...");
+        writeInField(&mut harness, Role::MultilineTextInput, "Petición", "Prepara la versión");
+        click(&mut harness, "Probar");
+        waitFor(&mut harness, |harness| harness.query_by_label("Usaría /changelog").is_some());
+        save(&mut harness, &format!("tool-trial{suffix}.png"));
+    }
 }

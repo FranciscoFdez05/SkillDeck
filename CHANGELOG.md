@@ -1,5 +1,25 @@
 # Registro de cambios
 
+## 0.9.0 - 2026-12-27
+
+### Añadido
+
+- «Configurar Claude»: una pantalla para cambiar cómo trabaja Claude Code.
+  - «Instrucciones»: crea y edita tu `CLAUDE.md` personal y los de tus proyectos, además de `CLAUDE.local.md` y las reglas que ya tengas. «Añadir bloque» pone normas de ejemplo sobre la forma de actuar, las clases, los comentarios, los nombres, las pruebas o Git, para que las adaptes. Avisa si pasa de 200 líneas.
+  - «Mis bloques»: guarda tus propias normas, también a partir de un texto seleccionado, y añádelas a cualquier `CLAUDE.md` o regla. «Guardar copia de mis skills» los incluye y «Restaurar copia» los recupera sin quitar los que tengas.
+  - «Nueva regla»: crea reglas en `rules/` que Claude solo lee al trabajar con ciertos archivos, como `*.rs`. «Archivos» cambia cuáles.
+  - «Memoria»: corrige o borra las notas que Claude guarda por su cuenta. Al borrar una, quita también su entrada de `MEMORY.md`.
+  - «Subagentes»: crea, edita y borra los tuyos y los de tus proyectos. Avisa de los fallos por los que Claude Code no los cargaría sin decir nada, como un nombre repetido o una descripción que falta. «Guardar copia de mis skills» los incluye.
+  - «Permisos»: añade y quita reglas para permitir, preguntar o bloquear, en tus ajustes o en los de cada proyecto. Señala las peligrosas, como `Bash(python *)`, y las que no hacen nada.
+  - «Contexto»: cuántos tokens ocupa, más o menos, lo que Claude lee al empezar cada sesión: `CLAUDE.md`, reglas, memoria, lista de skills y subagentes.
+  - «Plugins»: activa, desactiva e instala plugins de los catálogos que Claude Code tenga descargados.
+  - «Ajustes»: memoria automática, idioma, estilo, esfuerzo y firma de Claude en los commits.
+  - Guarda una copia antes de cada cambio en un archivo que ya existe.
+- «Herramientas > Probar qué skill se activa»: escribe una petición y Claude dice qué skill usaría y por qué, sin ejecutar nada. Usa tu Claude Code y gasta cuota de tu cuenta.
+- «Ayuda > Buscar actualizaciones»: consulta en GitHub si hay una versión nueva. Solo se conecta cuando lo pulsas y no descarga nada.
+- «Memoria de Claude»: elige un proyecto y consulta su `CLAUDE.md`, el archivo que crea `/init`, y las notas que Claude guarda por su cuenta, las de `/memory`. «Editar» abre el archivo en «Configurar Claude».
+- «Base de Claude» incluye ahora las skills y los comandos que vienen dentro de Claude Code, como `/init`, `/code-review` o `/status`, con su descripción, argumentos y usos. SkillDeck le pide la lista a tu Claude Code al abrirse y al pulsar `F5`, sin gastar cuota. Son de solo lectura y no tienen un archivo que abrir.
+
 ## 0.8.0 - 2026-12-26
 
 Primera versión publicada de SkillDeck, un programa de escritorio para ver, crear, ordenar y mejorar tus skills de Claude Code. Funciona sin conexión, salvo la mejora con IA, y no tiene telemetría.

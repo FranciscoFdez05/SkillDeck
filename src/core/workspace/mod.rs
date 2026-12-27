@@ -12,6 +12,7 @@ use crate::core::storage::backup;
 use crate::core::storage::files;
 use crate::core::storage::line_endings::restoreLineEndings;
 
+mod documents;
 mod full_backup;
 mod full_restore;
 mod history;
@@ -48,13 +49,10 @@ fn requireOwned(skill: &Skill) -> CoreResult<Level> {
 
 impl Workspace {
     fn base(&self, level: &Level, kind: Kind) -> PathBuf {
-        let root = match level {
-            Level::Personal => self.claudeDir.clone(),
-            Level::Project(root) => root.join(".claude"),
-        };
-        root.join(match kind {
+        self.claudeFolder(level).join(match kind {
             Kind::Skill => "skills",
             Kind::Command => "commands",
+            Kind::Agent => "agents",
         })
     }
 
@@ -63,7 +61,7 @@ impl Workspace {
         let base = self.base(level, kind);
         let path = match kind {
             Kind::Skill => base.join(key),
-            Kind::Command => {
+            Kind::Command | Kind::Agent => {
                 let mut path = base.clone();
                 path.extend(key.split(':'));
                 let mut fileName = path.file_name().unwrap_or_default().to_owned();

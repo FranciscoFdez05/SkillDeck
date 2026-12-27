@@ -62,6 +62,11 @@ impl GalleryView<'_> {
             inner.show(ui, |ui| {
                 ui.label(RichText::new(texts.content).font(strongFont()));
                 ui.add_space(8.0);
+                if !self.skills[index].hasFile() {
+                    ui.add(Label::new(RichText::new(texts.builtinContent).color(palette.textMuted)).wrap());
+                    ui.add_space(ui.available_height());
+                    return;
+                }
                 let area = ScrollArea::vertical().id_salt(("content", index)).auto_shrink([false, false]);
                 area.show(ui, |ui| {
                     let width = ui.available_width() - 10.0;
@@ -119,6 +124,7 @@ impl GalleryView<'_> {
         let kind = match skill.kind {
             Kind::Skill => "Skill",
             Kind::Command => texts.command,
+            Kind::Agent => texts.agent,
         };
         let group = match skill.group() {
             Group::Own => texts.ownSkills,
@@ -127,8 +133,17 @@ impl GalleryView<'_> {
         };
         list.push(Property::new(texts.group, group));
         list.push(Property::new(texts.origin, originLabel(texts, &skill.origin)));
-        list.push(Property::new(texts.kind, kind));
-        list.push(Property::new(texts.path, displayPath(skill.target(), home)));
+        if skill.hasFile() {
+            list.push(Property::new(texts.kind, kind));
+            list.push(Property::new(texts.path, displayPath(skill.target(), home)));
+        }
+        if !skill.aliases.is_empty() {
+            let names: Vec<String> = skill.aliases.iter().map(|alias| format!("/{alias}")).collect();
+            list.push(Property::new(texts.aliases, names.join(", ")));
+        }
+        if !skill.arguments.is_empty() {
+            list.push(Property::new(texts.arguments, skill.arguments.as_str()));
+        }
         if let Some(modified) = skill.modified {
             list.push(Property::new(texts.modified, formatDateTime(language, modified)));
         }

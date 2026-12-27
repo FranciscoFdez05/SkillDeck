@@ -113,6 +113,11 @@ impl Use {
         (!self.replies.is_empty()).then_some(sum)
     }
 
+    /// Carpeta en la que se trabajaba.
+    pub fn cwd(&self) -> &Path {
+        &self.cwd
+    }
+
     pub fn time(&self) -> SystemTime {
         UNIX_EPOCH + Duration::from_millis(self.at)
     }
@@ -398,12 +403,13 @@ fn rank(skill: &Skill, used: &Use) -> Option<(bool, u8)> {
         Origin::Project(root) if skill.answersTo(&used.name) && isInside(&used.cwd, root) => 1,
         // Sin el prefijo podría ser otra skill con el mismo nombre.
         Origin::Synced | Origin::Plugin(_) if exact => 2,
+        Origin::Builtin if skill.answersTo(&used.name) => 3,
         _ => return None,
     };
     Some((skill.kind == Kind::Command, level))
 }
 
-fn isInside(path: &Path, root: &Path) -> bool {
+pub(super) fn isInside(path: &Path, root: &Path) -> bool {
     let lower = |path: &Path| PathBuf::from(path.to_string_lossy().to_lowercase().replace('/', "\\"));
     lower(path).starts_with(lower(root))
 }

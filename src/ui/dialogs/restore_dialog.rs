@@ -17,6 +17,7 @@ impl DialogView<'_> {
         self.title(ui, texts.restoreBackup);
         ui.label(texts.restoreBackupHelp);
         let reserved = if self.error.is_some() { 310.0 } else { 240.0 };
+        let reserved = if form.backup.blocks.is_empty() { reserved } else { reserved + 30.0 };
         ScrollArea::vertical().max_height(Self::scrollHeight(ui, reserved)).auto_shrink([false, true]).show(
             ui,
             |ui| {
@@ -49,6 +50,10 @@ impl DialogView<'_> {
         ui.separator();
         if form.backup.settings.is_some() {
             ui.checkbox(&mut form.settings, texts.restoreSettings);
+        }
+        if !form.backup.blocks.is_empty() {
+            let label = format!("{} ({})", texts.restoreBlocks, form.backup.blocks.len());
+            ui.checkbox(&mut form.blocks, label).on_hover_text(texts.restoreBlocksHelp);
         }
         self.hint(ui, if form.backup.hasDetails { texts.marksMerged } else { texts.noBackupDetails });
         self.showError(ui);
@@ -91,6 +96,7 @@ impl DialogView<'_> {
             let label = match item.kind {
                 Kind::Skill => item.key.clone(),
                 Kind::Command => format!("{} · {}", item.key, texts.command),
+                Kind::Agent => format!("{} · {}", item.key, texts.agent),
             };
             let state = form.states[index];
             let selected = &mut form.selected[index];

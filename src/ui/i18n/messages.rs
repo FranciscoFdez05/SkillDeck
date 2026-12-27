@@ -1,15 +1,20 @@
 //! Mensajes con datos: errores, avisos y usos.
 
+use std::path::PathBuf;
 use std::time::SystemTime;
 
 use super::{Texts, countText, formatDate, originLabel};
+use crate::core::claude::agents::AgentIssue;
 use crate::core::claude::assistant::AssistantError;
+use crate::core::claude::permissions::{RuleProblem, RuleRisk};
 use crate::core::cleanup::Reason;
 use crate::core::error::CoreError;
 use crate::core::package::{PackageProblem, RiskKind};
 use crate::core::skill::precedence::Rule;
 use crate::core::skill::review::{IssueKind, MAX_LINES, MAX_LISTING_CHARS};
 use crate::core::storage::config::Language;
+use crate::core::storage::files::displayPath;
+use crate::core::update::{UpdateError, isNewer};
 
 /// Explica un conflicto nombrando siempre a la que se usa.
 pub fn conflictText(language: Language, rule: Rule, winner: &str) -> String {
@@ -200,6 +205,124 @@ pub fn issueText(language: Language, issue: &IssueKind) -> String {
     }
 }
 
+pub fn agentIssueText(language: Language, issue: &AgentIssue, home: Option<&PathBuf>) -> String {
+    let (spanish, english) = match issue {
+        AgentIssue::NoName => (
+            "Falta el campo name: Claude Code lo trata como documentación y no lo carga.".into(),
+            "The name field is missing: Claude Code treats it as documentation and does not load it.".into(),
+        ),
+        AgentIssue::InvalidHeader(detail) => (
+            format!("La cabecera no es YAML válido y Claude Code no lo carga. {detail}"),
+            format!("The header is not valid YAML and Claude Code does not load it. {detail}"),
+        ),
+        AgentIssue::InvalidName => (
+            "El nombre no puede llevar dos puntos ni empezar por un guion: Claude Code no lo carga.".into(),
+            "The name cannot contain a colon or start with a hyphen: Claude Code does not load it.".into(),
+        ),
+        AgentIssue::NoDescription => (
+            "Falta la descripción y Claude Code no lo carga. Di cuándo hay que usarlo.".into(),
+            "The description is missing and Claude Code does not load it. Say when to use it.".into(),
+        ),
+        AgentIssue::Repeated(other) => (
+            format!("Tiene el mismo nombre que {}: Claude Code solo carga uno.", displayPath(other, home)),
+            format!("It has the same name as {}: Claude Code only loads one.", displayPath(other, home)),
+        ),
+        AgentIssue::NoInstructions => (
+            "No tiene instrucciones. Escribe debajo de la cabecera qué debe hacer.".into(),
+            "It has no instructions. Write what it should do below the header.".into(),
+        ),
+        AgentIssue::SkipsPermissions => (
+            "Con bypassPermissions trabaja sin pedir permiso para nada.".into(),
+            "With bypassPermissions it works without asking for any permission.".into(),
+        ),
+        AgentIssue::UnknownField(field) => {
+            return issueText(language, &IssueKind::UnknownField(field.clone()));
+        }
+        AgentIssue::InvalidValue { field, value } => {
+            let kind = IssueKind::InvalidValue { field: field.clone(), value: value.clone() };
+            return issueText(language, &kind);
+        }
+    };
+    if language == Language::Spanish { spanish } else { english }
+}
+
+pub fn ruleProblemText(language: Language, problem: RuleProblem) -> String {
+    let (spanish, english) = match problem {
+        RuleProblem::Malformed => (
+            "No vale: escribe Herramienta o Herramienta(detalle), como Bash(npm test *).".into(),
+            "Not valid: write Tool or Tool(detail), such as Bash(npm test *).".into(),
+        ),
+        RuleProblem::UseInstead(tool) => (
+            format!("No hace nada: para archivos, usa {tool}(ruta)."),
+            format!("It does nothing: for files, use {tool}(path)."),
+        ),
+        RuleProblem::OpenTool => (
+            "No permite nada: aquí el * solo vale detrás de mcp__servidor__.".into(),
+            "It allows nothing: here * only works after mcp__server__.".into(),
+        ),
+    };
+    if language == Language::Spanish { spanish } else { english }
+}
+
+pub fn ruleRiskText(language: Language, risk: &RuleRisk) -> String {
+    let (spanish, english) = match risk {
+        RuleRisk::AnyCommand => (
+            "Peligrosa: permite cualquier orden sin preguntar.".into(),
+            "Dangerous: it allows any command without asking.".into(),
+        ),
+        RuleRisk::Runner(program) => (
+            format!("Peligrosa: con {program} se puede ejecutar cualquier cosa sin preguntar."),
+            format!("Dangerous: {program} can run anything without asking."),
+        ),
+        RuleRisk::Destructive(command) => (
+            format!("Cuidado: permite sin preguntar órdenes que publican o borran, como {command}."),
+            format!("Careful: it allows commands that publish or delete without asking, such as {command}."),
+        ),
+        RuleRisk::AnyFile => (
+            "Cuidado: vale para archivos de fuera del proyecto.".into(),
+            "Careful: it covers files outside the project.".into(),
+        ),
+    };
+    if language == Language::Spanish { spanish } else { english }
+}
+
+/// Lo que ocupa una sesión recién abierta.
+pub fn sessionText(language: Language, tokens: usize) -> String {
+    let tokens = tokensText(language, tokens as u64);
+    match language {
+        Language::Spanish => format!("Unos {tokens} tokens en cada sesión"),
+        Language::English => format!("About {tokens} tokens in every session"),
+    }
+}
+
+/// Resultado de buscar una versión nueva y si la hay.
+pub fn updateText(language: Language, result: &Result<String, UpdateError>) -> (String, bool) {
+    const CURRENT: &str = env!("CARGO_PKG_VERSION");
+    let (spanish, english) = match result {
+        Ok(version) if isNewer(version, CURRENT) => {
+            let spanish = format!("Hay una versión nueva: {version}. Tienes la {CURRENT}.");
+            let english = format!("There is a new version: {version}. You have {CURRENT}.");
+            return (if language == Language::Spanish { spanish } else { english }, true);
+        }
+        Ok(_) => (
+            format!("Tienes la última versión: {CURRENT}."),
+            format!("You have the latest version: {CURRENT}."),
+        ),
+        Err(UpdateError::NoRelease) => {
+            ("Todavía no hay ninguna versión publicada.".into(), "No version has been published yet.".into())
+        }
+        Err(UpdateError::Unreadable) => (
+            "No se entiende la respuesta de GitHub.".into(),
+            "GitHub's answer could not be understood.".into(),
+        ),
+        Err(UpdateError::Failed(detail)) => (
+            format!("No se ha podido consultar GitHub. Comprueba la conexión. {detail}"),
+            format!("GitHub could not be reached. Check your connection. {detail}"),
+        ),
+    };
+    (if language == Language::Spanish { spanish } else { english }, false)
+}
+
 pub fn assistantErrorText(language: Language, error: &AssistantError) -> String {
     let (spanish, english) = match error {
         AssistantError::NotInstalled => (
@@ -226,12 +349,10 @@ pub fn assistantErrorText(language: Language, error: &AssistantError) -> String 
     if language == Language::Spanish { spanish.to_owned() } else { english.to_owned() }
 }
 
+/// Sin skills, la copia puede llevar solo los bloques propios.
 pub fn backupText(language: Language, count: usize) -> String {
-    let count = countText(language, count);
-    match language {
-        Language::Spanish => format!("Copia de seguridad guardada: {count}"),
-        Language::English => format!("Backup saved: {count}"),
-    }
+    let text = if language == Language::Spanish { "Copia de seguridad guardada" } else { "Backup saved" };
+    if count == 0 { text.to_owned() } else { format!("{text}: {}", countText(language, count)) }
 }
 
 /// Sin skills nuevas, la copia aún puede haber recuperado etiquetas y ajustes.
@@ -286,6 +407,29 @@ pub fn reasonText(language: Language, reason: &str) -> &'static str {
         _ => ("Copia de seguridad", "Backup"),
     };
     if language == Language::Spanish { spanish } else { english }
+}
+
+/// Líneas de un archivo y, si lo tiene, el máximo recomendado.
+pub fn linesText(language: Language, lines: usize, limit: Option<usize>) -> String {
+    let word = match (language, lines) {
+        (Language::Spanish, 1) => "línea",
+        (Language::Spanish, _) => "líneas",
+        (Language::English, 1) => "line",
+        (Language::English, _) => "lines",
+    };
+    match (language, limit) {
+        (_, None) => format!("{lines} {word}"),
+        (Language::Spanish, Some(limit)) => format!("{lines} de {limit} líneas"),
+        (Language::English, Some(limit)) => format!("{lines} of {limit} lines"),
+    }
+}
+
+/// Resultados que no se enseñan.
+pub fn moreText(language: Language, count: usize) -> String {
+    match language {
+        Language::Spanish => format!("Hay {count} más. Escribe algo arriba para encontrarlos."),
+        Language::English => format!("There are {count} more. Type above to find them."),
+    }
 }
 
 /// Explicación de cada campo del formulario.

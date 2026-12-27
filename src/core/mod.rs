@@ -5,6 +5,7 @@
 //! - `claude`: lo que se lee y escribe en la configuración de Claude Code.
 //! - `diff`: diferencias entre dos textos.
 //! - `package`: skills en `.zip`, con sus comprobaciones.
+//! - `update`: aviso de versiones nuevas de SkillDeck.
 //! - `workspace`: acciones del usuario, que combinan todo lo anterior.
 
 pub mod claude;
@@ -14,4 +15,5 @@ pub mod error;
 pub mod package;
 pub mod skill;
 pub mod storage;
+pub mod update;
 pub mod workspace;

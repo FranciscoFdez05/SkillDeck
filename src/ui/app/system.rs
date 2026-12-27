@@ -1,6 +1,8 @@
 use std::path::{Path, PathBuf};
 
 use crate::core::claude::assistant::findClaude;
+use crate::core::claude::builtins::{self, LoadFn};
+use crate::core::update::{self, CheckFn};
 use crate::core::workspace::{TrashFn, systemTrash};
 
 /// Llamadas al sistema, sustituibles en las pruebas.
@@ -16,6 +18,11 @@ pub struct System {
     /// Recibe el nombre propuesto.
     pub saveZip: fn(&str) -> Option<PathBuf>,
     pub findClaude: fn() -> Option<PathBuf>,
+    /// Skills integradas en Claude Code. Recibe una carpeta de trabajo.
+    pub loadBuiltins: LoadFn,
+    pub checkUpdate: CheckFn,
+    /// Abre una página en el navegador.
+    pub openPage: fn(&str) -> std::io::Result<()>,
 }
 
 impl System {
@@ -32,6 +39,9 @@ impl System {
                 rfd::FileDialog::new().add_filter("ZIP", &["zip"]).set_file_name(name).save_file()
             },
             findClaude,
+            loadBuiltins: builtins::load,
+            checkUpdate: update::latestVersion,
+            openPage: |page| std::process::Command::new("explorer.exe").arg(page).spawn().map(|_| ()),
         }
     }
 }

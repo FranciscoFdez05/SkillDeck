@@ -15,16 +15,20 @@ use crate::ui::i18n::{conflictText, originLabel};
 use crate::ui::theme::bold;
 
 mod add_dialogs;
+mod claude_dialogs;
 mod cleanup_dialog;
 mod editor_dialogs;
 mod form;
+mod notes_dialog;
 mod restore_dialog;
 mod settings;
 mod share_dialogs;
+mod tool_dialogs;
 mod types;
 
 pub use types::{
-    AddForm, CleanupForm, Dialog, DialogAction, ImportForm, Leave, NameChange, RestoreForm, TagsForm,
+    AddForm, AgentForm, BlocksForm, CleanupForm, Dialog, DialogAction, ImportForm, Leave, NameChange,
+    NotesForm, NotesTab, PermissionForm, RestoreForm, RuleForm, TagsForm, TrialForm, UpdateState,
     UsageDetail,
 };
 
@@ -55,8 +59,16 @@ impl DialogView<'_> {
             | Dialog::Import(_)
             | Dialog::RestoreBackup(_)
             | Dialog::Cleanup(_)
+            | Dialog::Blocks(_)
             | Dialog::Licenses => 620.0,
-            Dialog::Settings | Dialog::Conflicts { .. } | Dialog::Export { .. } => 480.0,
+            Dialog::Notes(_) => 900.0,
+            Dialog::Settings
+            | Dialog::Conflicts { .. }
+            | Dialog::Export { .. }
+            | Dialog::Rule(_)
+            | Dialog::Agent(_)
+            | Dialog::Permission(_)
+            | Dialog::Trial(_) => 480.0,
             _ => 400.0,
         };
         let maxWidth = ctx.content_rect().width() - 80.0;
@@ -72,7 +84,13 @@ impl DialogView<'_> {
                 self.content(ui, dialog)
             });
         // Lo escrito no se pierde por pulsar fuera sin querer.
-        let hasText = matches!(dialog, Dialog::Add(form) if !form.content.trim().is_empty());
+        let hasText = match dialog {
+            Dialog::Add(form) => !form.content.trim().is_empty(),
+            Dialog::Agent(form) => !form.description.trim().is_empty(),
+            Dialog::Trial(form) => !form.request.trim().is_empty(),
+            Dialog::Blocks(form) => form.result() != self.config.blocks,
+            _ => false,
+        };
         let closing = modal.should_close() && !hasText;
         modal.inner.or(closing.then_some(DialogAction::Close))
     }
@@ -129,6 +147,34 @@ impl DialogView<'_> {
                     }
                 })
             }
+            Dialog::DeleteDocument { document } => {
+                self.title(ui, texts.deleteFileQuestion);
+                self.hint(ui, &displayPath(&document.path, self.context.home));
+                ui.label(texts.deleteDetail);
+                self.showError(ui);
+                self.footer(ui, texts.delete, ButtonStyle::Danger, false, true).map(|confirmed| {
+                    if confirmed {
+                        DialogAction::DeleteDocument(document.clone())
+                    } else {
+                        DialogAction::Close
+                    }
+                })
+            }
+            Dialog::InstallPlugin { plugin } => {
+                self.title(ui, texts.installQuestion);
+                ui.label(RichText::new(&plugin.id).font(bold(13.0)));
+                ui.label(&plugin.description);
+                ui.separator();
+                ui.label(texts.installWarning);
+                self.showError(ui);
+                self.footer(ui, texts.install, ButtonStyle::Primary, false, true).map(|confirmed| {
+                    if confirmed {
+                        DialogAction::InstallPlugin(plugin.id.clone())
+                    } else {
+                        DialogAction::Close
+                    }
+                })
+            }
             Dialog::Conflicts { skill, others } => {
                 self.title(ui, texts.repeatedName);
                 ui.label(texts.repeatedDetail);
@@ -175,6 +221,13 @@ impl DialogView<'_> {
             Dialog::Import(form) => self.import(ui, form),
             Dialog::RestoreBackup(form) => self.restoreBackup(ui, form),
             Dialog::Cleanup(form) => self.cleanup(ui, form),
+            Dialog::Rule(form) => self.rule(ui, form),
+            Dialog::Agent(form) => self.agent(ui, form),
+            Dialog::Permission(form) => self.permission(ui, form),
+            Dialog::Trial(form) => self.trial(ui, form),
+            Dialog::Update(state) => self.update(ui, state),
+            Dialog::Blocks(form) => self.blocks(ui, form),
+            Dialog::Notes(form) => self.notes(ui, form),
             Dialog::Export { skill, files } => self.export(ui, skill, files),
             Dialog::Tags(form) => self.tags(ui, form),
             Dialog::Usage { skill, detail } => self.usage(ui, skill, detail),

@@ -4,7 +4,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub fn answering(folder: &Path, summary: &str, skill: &str) -> PathBuf {
-    let result = format!("{summary}\n<skill-file>\n{skill}\n</skill-file>");
+    saying(folder, &format!("{summary}\n<skill-file>\n{skill}\n</skill-file>"))
+}
+
+/// Responde siempre con `result`.
+pub fn saying(folder: &Path, result: &str) -> PathBuf {
     let answer = serde_json::json!({"is_error": false, "result": result}).to_string();
     fs::write(folder.join("answer.json"), answer).unwrap();
     let program = folder.join("claude.cmd");

@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::core::claude::blocks::OwnBlock;
 use crate::core::error::{CoreError, CoreResult};
 use crate::core::storage::files;
 use crate::core::storage::marks::Marks;
@@ -37,6 +38,8 @@ pub struct Config {
     pub sortOrder: SortOrder,
     pub projects: Vec<PathBuf>,
     pub marks: Marks,
+    /// Bloques propios para `CLAUDE.md` y las reglas.
+    pub blocks: Vec<OwnBlock>,
 }
 
 impl Default for Config {
@@ -48,6 +51,7 @@ impl Default for Config {
             sortOrder: SortOrder::Name,
             projects: Vec::new(),
             marks: Marks::default(),
+            blocks: Vec::new(),
         }
     }
 }

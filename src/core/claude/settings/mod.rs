@@ -1,5 +1,5 @@
-//! `skillOverrides` de los `settings.json` de Claude Code. Los cambios se hacen
-//! sobre el texto para no reformatear el resto del archivo.
+//! Archivos `settings.json` de Claude Code: `skillOverrides` y otros campos. Los
+//! cambios se hacen sobre el texto para no reformatear el resto del archivo.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -22,7 +22,7 @@ pub fn localFile(project: &Path) -> PathBuf {
     project.join(".claude").join("settings.local.json")
 }
 
-fn sharedFile(project: &Path) -> PathBuf {
+pub fn sharedFile(project: &Path) -> PathBuf {
     project.join(".claude").join("settings.json")
 }
 
@@ -85,8 +85,13 @@ impl OverrideSet {
         Self { layers }
     }
 
+    /// Valor escrito para `key`; sin ninguno, la skill se ofrece entera.
+    pub fn valueOf(&self, key: &str) -> Option<&str> {
+        self.layers.iter().find_map(|layer| layer.get(key)).map(String::as_str)
+    }
+
     pub fn isEnabled(&self, key: &str) -> bool {
-        self.layers.iter().find_map(|layer| layer.get(key)).is_none_or(|value| value != "off")
+        self.valueOf(key) != Some("off")
     }
 }
 
@@ -111,10 +116,63 @@ pub fn setEnabled(
 }
 
 fn write(dataDir: &Path, path: &Path, key: &str, value: Option<&str>) -> CoreResult<()> {
+    setMember(dataDir, path, FIELD, key, value.map(Value::from).as_ref())
+}
+
+/// Pone o quita un campo de primer nivel, con copia previa.
+pub fn setField(dataDir: &Path, path: &Path, key: &str, value: Option<&Value>) -> CoreResult<()> {
+    change(dataDir, path, |text, _| Ok(json_edit::setField(text, key, value)))
+}
+
+/// Pone o quita una entrada del objeto `field`, con copia previa.
+pub fn setMember(
+    dataDir: &Path,
+    path: &Path,
+    field: &str,
+    key: &str,
+    value: Option<&Value>,
+) -> CoreResult<()> {
+    change(dataDir, path, |text, current| {
+        if current.get(field).is_some_and(|value| !value.is_object()) {
+            return Err(CoreError::InvalidSettings { path: path.to_path_buf(), detail: field.to_owned() });
+        }
+        Ok(json_edit::setMember(text, field, key, value))
+    })
+}
+
+/// Añade o quita un texto de la lista `key` del objeto `field`, con copia previa.
+pub fn setListItem(
+    dataDir: &Path,
+    path: &Path,
+    field: &str,
+    key: &str,
+    item: &str,
+    present: bool,
+) -> CoreResult<()> {
+    change(dataDir, path, |text, current| {
+        let object = &current[field];
+        let list = &object[key];
+        if !(object.is_null() || object.is_object()) || !(list.is_null() || list.is_array()) {
+            let detail = format!("{field}.{key}");
+            return Err(CoreError::InvalidSettings { path: path.to_path_buf(), detail });
+        }
+        let position = list.as_array().and_then(|items| items.iter().position(|other| other == item));
+        Ok(match (position, present) {
+            (None, true) => json_edit::addItem(text, field, key, item),
+            (Some(position), false) => json_edit::removeItem(text, field, key, position),
+            _ => text.to_owned(),
+        })
+    })
+}
+
+fn change(
+    dataDir: &Path,
+    path: &Path,
+    edit: impl FnOnce(&str, &Value) -> CoreResult<String>,
+) -> CoreResult<()> {
     let existing = if path.exists() { Some(files::readText(path)?) } else { None };
     let text = existing.as_deref().unwrap_or("");
-    parseSettings(path, text)?;
-    let changed = json_edit::setOverride(text, key, value);
+    let changed = edit(text, &parseSettings(path, text)?)?;
     if changed == text {
         return Ok(());
     }

@@ -37,6 +37,7 @@ impl SkillDeckApp {
         let now = Instant::now();
         self.notice.take_if(|notice| now >= notice.until);
         let palette = theme::palette(self.config.theme);
+        let texts = self.texts();
         let text = match (&self.notice, &self.editor) {
             (Some(notice), _) => {
                 ui.ctx().request_repaint_after(notice.until - now);
@@ -46,6 +47,7 @@ impl SkillDeckApp {
             (None, Some(editor)) => {
                 RichText::new(displayPath(&editor.skill.file, self.home.as_ref())).color(palette.textMuted)
             }
+            (None, None) if self.claude.is_some() => RichText::new(texts.claudeCode).color(palette.textMuted),
             (None, None) => {
                 let order = self.config.sortOrder;
                 let shown = self

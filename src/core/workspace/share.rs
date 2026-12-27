@@ -62,7 +62,7 @@ impl Workspace {
         let mut contents = Vec::new();
         for (relative, _) in self.exportFiles(skill)? {
             let source = match skill.kind {
-                Kind::Command => skill.file.clone(),
+                Kind::Command | Kind::Agent => skill.file.clone(),
                 Kind::Skill => skill.folder.join(&relative),
             };
             contents.push((relative, fs::read(&source).map_err(|e| CoreError::io(&source, e))?));

@@ -4,17 +4,17 @@
 //! otras personalizaciones y sin guardar la sesión. No se piden ni se leen claves.
 
 use std::fs;
-use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::Value;
 
+use super::process::communicate;
 use crate::core::storage::config::Language;
 
 const TIMEOUT: Duration = Duration::from_secs(300);
@@ -50,14 +50,31 @@ pub struct Request {
 }
 
 /// Petición en marcha. Al soltarla se cancela.
-pub struct Job {
-    receiver: Receiver<Result<Proposal, AssistantError>>,
+pub struct Job<T = Proposal> {
+    receiver: Receiver<Result<T, AssistantError>>,
     cancelled: Arc<AtomicBool>,
 }
 
-impl Job {
+impl<T: Send + 'static> Job<T> {
+    /// Hace `work` en otro hilo. `onFinish` avisa a la interfaz.
+    pub(super) fn start(
+        work: impl FnOnce(&AtomicBool) -> Result<T, AssistantError> + Send + 'static,
+        onFinish: impl FnOnce() + Send + 'static,
+    ) -> Self {
+        let (sender, receiver) = channel();
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let flag = cancelled.clone();
+        thread::spawn(move || {
+            let _ = sender.send(work(&flag));
+            onFinish();
+        });
+        Self { receiver, cancelled }
+    }
+}
+
+impl<T> Job<T> {
     /// `None` mientras Claude sigue trabajando.
-    pub fn poll(&self) -> Option<Result<Proposal, AssistantError>> {
+    pub fn poll(&self) -> Option<Result<T, AssistantError>> {
         match self.receiver.try_recv() {
             Ok(result) => Some(result),
             Err(std::sync::mpsc::TryRecvError::Empty) => None,
@@ -68,7 +85,7 @@ impl Job {
     }
 }
 
-impl Drop for Job {
+impl<T> Drop for Job<T> {
     fn drop(&mut self) {
         self.cancelled.store(true, Ordering::Relaxed);
     }
@@ -93,14 +110,11 @@ pub fn start(
     request: Request,
     onFinish: impl FnOnce() + Send + 'static,
 ) -> Job {
-    let (sender, receiver) = channel();
-    let cancelled = Arc::new(AtomicBool::new(false));
-    let flag = cancelled.clone();
-    thread::spawn(move || {
-        let _ = sender.send(run(&program, &workFolder, &request, &flag));
-        onFinish();
-    });
-    Job { receiver, cancelled }
+    let work = move |cancelled: &_| {
+        let answer = ask(&program, &workFolder, SYSTEM_PROMPT, prompt(&request), cancelled)?;
+        parseProposal(&answer, &request.text)
+    };
+    Job::start(work, onFinish)
 }
 
 fn prompt(request: &Request) -> String {
@@ -135,12 +149,14 @@ fn prompt(request: &Request) -> String {
     text
 }
 
-fn run(
+/// Pregunta a Claude sin herramientas ni personalizaciones y devuelve su texto.
+pub(super) fn ask(
     program: &Path,
     workFolder: &Path,
-    request: &Request,
+    systemPrompt: &str,
+    prompt: String,
     cancelled: &AtomicBool,
-) -> Result<Proposal, AssistantError> {
+) -> Result<String, AssistantError> {
     let failed = |error: std::io::Error| AssistantError::Failed(error.to_string());
     // Carpeta propia y vacía: Claude no ve ningún proyecto.
     fs::create_dir_all(workFolder).map_err(failed)?;
@@ -149,76 +165,13 @@ fn run(
         .args(["-p", "--safe-mode", "--strict-mcp-config", "--disable-slash-commands"])
         .args(["--no-session-persistence", "--output-format", "json"])
         .args(["--tools", ""])
-        .args(["--system-prompt", SYSTEM_PROMPT])
-        .current_dir(workFolder)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    #[cfg(windows)]
-    hideConsole(&mut command);
-    let mut child = command.spawn().map_err(failed)?;
-    let input = prompt(request);
-    if let Some(mut stdin) = child.stdin.take() {
-        thread::spawn(move || {
-            let _ = stdin.write_all(input.as_bytes());
-        });
-    }
-    let output = child.stdout.take().map(readAll);
-    let errors = child.stderr.take().map(readAll);
-    let started = Instant::now();
-    loop {
-        let stop = if cancelled.load(Ordering::Relaxed) {
-            Some(AssistantError::Cancelled)
-        } else if started.elapsed() > TIMEOUT {
-            Some(AssistantError::TimedOut)
-        } else {
-            None
-        };
-        if let Some(reason) = stop {
-            stopAll(&mut child);
-            return Err(reason);
-        }
-        if child.try_wait().map_err(failed)?.is_some() {
-            break;
-        }
-        thread::sleep(Duration::from_millis(80));
-    }
-    let collect = |reader: Option<thread::JoinHandle<String>>| {
-        reader.and_then(|reader| reader.join().ok()).unwrap_or_default()
-    };
-    parseAnswer(&collect(output), &collect(errors), &request.text)
+        .args(["--system-prompt", systemPrompt])
+        .current_dir(workFolder);
+    let (output, errors) = communicate(command, prompt, TIMEOUT, cancelled)?;
+    readAnswer(&output, &errors)
 }
 
-/// Cierra el proceso y los que haya abierto: con `claude.cmd`, Claude es un
-/// hijo de `cmd` y seguiría gastando cuota.
-fn stopAll(child: &mut Child) {
-    #[cfg(windows)]
-    if let Some(root) = std::env::var_os("SystemRoot") {
-        let mut command = Command::new(Path::new(&root).join("System32").join("taskkill.exe"));
-        command.args(["/T", "/F", "/PID", &child.id().to_string()]);
-        hideConsole(&mut command);
-        let _ = command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
-    }
-    let _ = child.kill();
-    let _ = child.wait();
-}
-
-#[cfg(windows)]
-fn hideConsole(command: &mut Command) {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    command.creation_flags(CREATE_NO_WINDOW);
-}
-
-fn readAll(mut stream: impl Read + Send + 'static) -> thread::JoinHandle<String> {
-    thread::spawn(move || {
-        let mut bytes = Vec::new();
-        let _ = stream.read_to_end(&mut bytes);
-        String::from_utf8_lossy(&bytes).into_owned()
-    })
-}
-
-fn parseAnswer(output: &str, errors: &str, original: &str) -> Result<Proposal, AssistantError> {
+fn readAnswer(output: &str, errors: &str) -> Result<String, AssistantError> {
     let Ok(answer) = serde_json::from_str::<Value>(output.trim()) else {
         let detail = if errors.trim().is_empty() { output } else { errors };
         return Err(AssistantError::Failed(detail.trim().chars().take(300).collect()));
@@ -232,6 +185,10 @@ fn parseAnswer(output: &str, errors: &str, original: &str) -> Result<Proposal, A
             AssistantError::Failed(result.chars().take(300).collect())
         });
     }
+    Ok(result.to_owned())
+}
+
+fn parseProposal(result: &str, original: &str) -> Result<Proposal, AssistantError> {
     // La última marca de cierre: el propio archivo podría mencionarlas.
     let start = result.find(OPEN_MARK).ok_or(AssistantError::Unreadable)?;
     let end = result.rfind(CLOSE_MARK).filter(|end| *end > start).ok_or(AssistantError::Unreadable)?;
@@ -252,6 +209,10 @@ fn parseAnswer(output: &str, errors: &str, original: &str) -> Result<Proposal, A
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn parseAnswer(output: &str, errors: &str, original: &str) -> Result<Proposal, AssistantError> {
+        parseProposal(&readAnswer(output, errors)?, original)
+    }
 
     fn answer(result: &str) -> String {
         serde_json::json!({"is_error": false, "result": result}).to_string()

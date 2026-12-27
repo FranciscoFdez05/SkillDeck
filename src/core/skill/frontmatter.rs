@@ -172,6 +172,40 @@ pub fn readFields(text: &str) -> Result<Vec<(String, FieldValue)>, String> {
     Ok(loadMap(text)?.iter().map(|(key, value)| (key.clone(), fieldValue(value))).collect())
 }
 
+/// Cambia, añade o quita (con `items` vacío) un campo con una lista, un valor por
+/// línea. Como `setField`, devuelve `None` si no puede conservar el resto.
+pub fn setList(text: &str, key: &str, items: &[String]) -> Option<String> {
+    let before = loadMap(text).ok()?;
+    let exists = before.iter().any(|(name, _)| name == key);
+    let sections = splitSections(text);
+    let ending = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut written = String::new();
+    if !items.is_empty() {
+        written = format!("{key}:{ending}");
+        for item in items {
+            let quoted = item.replace('\\', "\\\\").replace('"', "\\\"");
+            written.push_str(&format!("  - \"{quoted}\"{ending}"));
+        }
+    }
+    let changed = match sections {
+        Some(sections) => {
+            let end = sections.yaml.end;
+            let range = if exists { fieldRange(text, &sections, key)? } else { end..end };
+            format!("{}{written}{}", &text[..range.start], &text[range.end..])
+        }
+        None if items.is_empty() => return Some(text.to_owned()),
+        None => format!("---{ending}{written}---{ending}{ending}{text}"),
+    };
+    // Comprobación final: solo ha cambiado ese campo y se lee lo que se pidió.
+    let after = loadMap(&changed).ok()?;
+    let others = |fields: &[(String, Yaml)]| -> Vec<(String, Yaml)> {
+        fields.iter().filter(|(name, _)| name != key).cloned().collect()
+    };
+    let read = after.iter().find(|(name, _)| name == key).map(|(_, value)| fieldValue(value));
+    let expected = (!items.is_empty()).then(|| FieldValue::List(items.to_vec()));
+    (others(&before) == others(&after) && read == expected).then_some(changed)
+}
+
 /// Cómo se escribe un valor nuevo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Style {

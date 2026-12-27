@@ -50,11 +50,18 @@ pub enum GalleryAction {
     Import,
     Refresh,
     Cleanup,
+    /// Probar qué skill elegiría Claude.
+    Trial,
+    /// Lo que Claude sabe de cada proyecto.
+    Notes,
+    /// Pantalla para cambiar instrucciones, memoria, plugins y ajustes.
+    Claude,
     OpenBackups,
     BackupAll,
     RestoreBackup,
     Settings,
     Licenses,
+    CheckUpdates,
     About,
     Quit,
     SortChanged,

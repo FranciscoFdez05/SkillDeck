@@ -89,7 +89,8 @@ impl SkillDeckApp {
     pub(super) fn backupAll(&mut self) {
         // Puede haber cambios hechos desde fuera.
         self.refresh();
-        if !self.skills.iter().any(|skill| skill.group() == Group::Own) {
+        let hasSkills = self.skills.iter().any(|skill| skill.group() == Group::Own);
+        if !hasSkills && self.config.blocks.is_empty() {
             self.notify(self.texts().nothingToBackUp);
             return;
         }

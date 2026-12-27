@@ -134,7 +134,7 @@ impl GalleryView<'_> {
         if response.clicked() || response.secondary_clicked() {
             action = Some(SkillAction::Select);
         }
-        if response.double_clicked() {
+        if response.double_clicked() && skill.hasFile() {
             action = Some(SkillAction::Edit);
         }
 

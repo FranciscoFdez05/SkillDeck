@@ -13,12 +13,16 @@ use crate::ui::components::controls::{dropdown, tab, toolButton};
 use crate::ui::components::icons::{self, Icon};
 use crate::ui::context::ViewContext;
 
+/// Ancho en el que cabe toda la barra de herramientas.
+const ONE_ROW_FROM: f32 = 900.0;
+
 impl GalleryView<'_> {
     pub(super) fn toolbar(&self, ui: &mut Ui, current: Option<usize>) -> Option<GalleryAction> {
         let ViewContext { palette, texts, .. } = self.context;
         let skill = current.map(|index| &self.skills[index]);
         let readOnly = skill.is_some_and(|skill| skill.isReadOnly());
         let owned = skill.is_some_and(|skill| !skill.isReadOnly() && !skill.linked);
+        let hasFile = skill.is_some_and(|skill| skill.hasFile());
         let mut action = None;
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 3.0;
@@ -33,17 +37,28 @@ impl GalleryView<'_> {
                 (
                     if readOnly { Icon::View } else { Icon::Edit },
                     if readOnly { texts.view } else { texts.edit },
-                    skill.is_some(),
+                    hasFile,
                     SkillAction::Edit,
                 ),
-                (Icon::Folder, texts.openFolder, skill.is_some(), SkillAction::OpenFolder),
+                (Icon::Folder, texts.openFolder, hasFile, SkillAction::OpenFolder),
                 (Icon::Delete, texts.delete, owned, SkillAction::Delete),
             ] {
                 if toolButton(ui, palette, icon, label, enabled).clicked() {
                     action = current.map(|index| GalleryAction::Skill(index, value));
                 }
             }
-            ui.add(Separator::default().vertical().spacing(7.0));
+            // Si no caben todos, los de Claude Code y los ajustes van en otra fila.
+            if ui.max_rect().width() < ONE_ROW_FROM {
+                ui.end_row();
+            } else {
+                ui.add(Separator::default().vertical().spacing(7.0));
+            }
+            if toolButton(ui, palette, Icon::Edit, texts.configureClaude, true).clicked() {
+                action = Some(GalleryAction::Claude);
+            }
+            if toolButton(ui, palette, Icon::Notes, texts.notes, true).clicked() {
+                action = Some(GalleryAction::Notes);
+            }
             if toolButton(ui, palette, Icon::Settings, texts.settings, true).clicked() {
                 action = Some(GalleryAction::Settings);
             }
@@ -115,6 +130,7 @@ impl GalleryView<'_> {
                 OriginFilter::Commands,
                 OriginFilter::Plugins,
                 OriginFilter::Synced,
+                OriginFilter::Builtin,
             ];
             dropdown(ui, texts.origin, &mut filters.origin, &origins, |origin| match origin {
                 OriginFilter::All => texts.all,
@@ -123,6 +139,7 @@ impl GalleryView<'_> {
                 OriginFilter::Commands => texts.commands,
                 OriginFilter::Plugins => texts.plugins,
                 OriginFilter::Synced => texts.synced,
+                OriginFilter::Builtin => texts.builtinPlural,
             });
             let search = TextEdit::singleline(&mut filters.search)
                 .id_salt("search")

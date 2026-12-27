@@ -7,13 +7,14 @@ use std::path::{Component, Path, PathBuf, Prefix};
 
 use super::full_backup::{MANIFEST_FILE, Manifest, SavedSettings, SavedSkill};
 use super::{Level, Workspace};
+use crate::core::claude::blocks::OwnBlock;
 use crate::core::claude::settings;
 use crate::core::error::{CoreError, CoreResult};
 use crate::core::package::{self, BACKUP_LIMITS, MAIN_FILE, PackageFile, PackageProblem, Risk};
 use crate::core::skill::Kind;
 use crate::core::storage::files;
 
-/// Skill o comando de una copia.
+/// Skill, comando o subagente de una copia.
 pub struct BackupItem {
     /// Carpeta del proyecto dentro de la copia; `None` si es personal.
     pub project: Option<String>,
@@ -21,7 +22,7 @@ pub struct BackupItem {
     pub key: String,
     pub risks: Vec<Risk>,
     pub saved: SavedSkill,
-    /// Un comando tiene un solo archivo, guardado como `SKILL.md`.
+    /// Un comando o un subagente tiene un solo archivo, guardado como `SKILL.md`.
     files: Vec<PackageFile>,
 }
 
@@ -30,6 +31,7 @@ pub struct FullBackup {
     /// Dónde estaba cada proyecto, si la copia lo dice.
     pub projects: BTreeMap<String, Option<PathBuf>>,
     pub settings: Option<SavedSettings>,
+    pub blocks: Vec<OwnBlock>,
     /// `false` en las copias antiguas, que solo llevaban las skills.
     pub hasDetails: bool,
     /// Lleva skills de claude.ai, que solo puede instalar Claude Code.
@@ -96,7 +98,7 @@ fn parse(bytes: &[u8]) -> Result<FullBackup, PackageProblem> {
         for risk in &mut item.risks {
             risk.path = match item.kind {
                 Kind::Skill => format!("{target}/{}", risk.path),
-                Kind::Command => target.clone(),
+                Kind::Command | Kind::Agent => target.clone(),
             };
         }
         item.saved = manifest.skills.remove(&target).unwrap_or_default();
@@ -107,7 +109,15 @@ fn parse(bytes: &[u8]) -> Result<FullBackup, PackageProblem> {
         .filter_map(|item| item.project.clone())
         .map(|name| (name.clone(), manifest.projects.remove(&name)))
         .collect();
-    Ok(FullBackup { items, projects, settings: manifest.settings, hasDetails, hasSynced, ignored })
+    Ok(FullBackup {
+        items,
+        projects,
+        settings: manifest.settings,
+        blocks: manifest.blocks,
+        hasDetails,
+        hasSynced,
+        ignored,
+    })
 }
 
 struct Place {
@@ -136,10 +146,10 @@ fn locate(path: &str) -> Option<Place> {
             key: (*key).to_owned(),
             inside: inside.join("/"),
         }),
-        ["commands", inside @ ..] => Some(Place {
+        [folder @ ("commands" | "agents"), inside @ ..] => Some(Place {
             target: path.to_owned(),
             project,
-            kind: Kind::Command,
+            kind: if *folder == "agents" { Kind::Agent } else { Kind::Command },
             key: inside.join(":").strip_suffix(".md").filter(|key| !key.is_empty())?.to_owned(),
             inside: MAIN_FILE.to_owned(),
         }),
@@ -202,7 +212,7 @@ impl Workspace {
         }
         let isEqual = |path: &Path, file: &PackageFile| fs::read(path).is_ok_and(|now| now == file.contents);
         let same = match item.kind {
-            Kind::Command => isEqual(&destination, &item.files[0]),
+            Kind::Command | Kind::Agent => isEqual(&destination, &item.files[0]),
             Kind::Skill => {
                 files::listFiles(&destination, false).is_ok_and(|now| now.len() == item.files.len())
                     && item.files.iter().all(|file| isEqual(&destination.join(&file.path), file))
@@ -216,7 +226,7 @@ impl Workspace {
     pub fn restoreItem(&self, item: &BackupItem, level: &Level, replace: bool) -> CoreResult<()> {
         let destination = self.pathFor(level, item.kind, &item.key)?;
         let contents: Vec<(&str, &[u8])> = match item.kind {
-            Kind::Command => vec![("", &item.files[0].contents)],
+            Kind::Command | Kind::Agent => vec![("", &item.files[0].contents)],
             Kind::Skill => {
                 item.files.iter().map(|file| (file.path.as_str(), file.contents.as_slice())).collect()
             }
@@ -244,6 +254,9 @@ mod tests {
         );
         let command = "projects/web/.claude/commands/git/ramas.md";
         assert_eq!(key(command), found(command, "git:ramas", "SKILL.md"));
+        let agent = "personal/.claude/agents/revision/a.md";
+        assert_eq!(key(agent), found(agent, "revision:a", "SKILL.md"));
+        assert_eq!(locate(agent).unwrap().kind, Kind::Agent);
         for bad in [
             "personal/.claude/settings.json",
             "personal/.claude/skills/suelto.md",

@@ -59,7 +59,7 @@ impl Workspace {
         backup::save(&self.dataDir, skill.target(), "restore")?;
         for relative in changed {
             let (saved, current) = match skill.kind {
-                Kind::Command => (version.content.clone(), skill.file.clone()),
+                Kind::Command | Kind::Agent => (version.content.clone(), skill.file.clone()),
                 Kind::Skill => (version.content.join(&relative), skill.folder.join(&relative)),
             };
             let bytes = fs::read(&saved).map_err(|e| CoreError::io(&saved, e))?;
@@ -76,7 +76,7 @@ fn fileName(path: &Path) -> PathBuf {
 /// Texto principal (`SKILL.md` o el comando) de una versión.
 pub fn versionText(skill: &Skill, version: &Version) -> CoreResult<String> {
     match skill.kind {
-        Kind::Command => files::readText(&version.content),
+        Kind::Command | Kind::Agent => files::readText(&version.content),
         Kind::Skill => files::readText(&version.content.join(fileName(&skill.file))),
     }
 }

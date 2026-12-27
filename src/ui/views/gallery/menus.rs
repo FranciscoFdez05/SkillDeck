@@ -49,12 +49,16 @@ impl GalleryView<'_> {
                 compactMenu(ui, 220.0);
                 item(ui, texts.refresh, "F5", GalleryAction::Refresh);
                 item(ui, texts.menuCleanup, "", GalleryAction::Cleanup);
+                item(ui, texts.menuTrial, "", GalleryAction::Trial);
+                item(ui, texts.menuClaude, "", GalleryAction::Claude);
+                item(ui, texts.menuNotes, "", GalleryAction::Notes);
                 item(ui, texts.openBackups, "", GalleryAction::OpenBackups);
                 separator(ui);
                 item(ui, texts.menuSettings, "", GalleryAction::Settings);
             });
             ui.menu_button(texts.menuHelp, |ui| {
                 compactMenu(ui, 160.0);
+                item(ui, texts.menuUpdates, "", GalleryAction::CheckUpdates);
                 item(ui, texts.menuLicenses, "", GalleryAction::Licenses);
                 item(ui, texts.about, "", GalleryAction::About);
             });
@@ -68,6 +72,7 @@ impl GalleryView<'_> {
         let skill = &self.skills[index];
         let writable = !skill.isReadOnly();
         let owned = writable && !skill.linked;
+        let hasFile = skill.hasFile();
         let mut action = None;
         let mut item = |ui: &mut Ui, enabled: bool, label: &str, value: SkillAction| {
             let mut text = RichText::new(label);
@@ -80,7 +85,7 @@ impl GalleryView<'_> {
             }
         };
         let favorite = self.marks[index].favorite;
-        item(ui, true, if writable { texts.menuEdit } else { texts.menuView }, SkillAction::Edit);
+        item(ui, hasFile, if writable { texts.menuEdit } else { texts.menuView }, SkillAction::Edit);
         item(ui, writable, texts.menuVersions, SkillAction::ShowVersions);
         item(ui, true, texts.copyCommand, SkillAction::CopyCommand);
         separator(ui);
@@ -93,11 +98,11 @@ impl GalleryView<'_> {
         item(ui, true, texts.editTags, SkillAction::Tags);
         item(ui, writable, if skill.enabled { texts.disable } else { texts.enable }, SkillAction::Toggle);
         separator(ui);
-        item(ui, true, texts.copyTo, SkillAction::Copy);
+        item(ui, hasFile, texts.copyTo, SkillAction::Copy);
         item(ui, owned, texts.moveTo, SkillAction::Move);
         item(ui, writable, texts.duplicate, SkillAction::Duplicate);
         item(ui, owned, texts.rename, SkillAction::Rename);
-        item(ui, true, texts.exportTo, SkillAction::Export);
+        item(ui, hasFile, texts.exportTo, SkillAction::Export);
         separator(ui);
         item(ui, true, texts.usage, SkillAction::ShowUsage);
         item(ui, owned, texts.delete, SkillAction::Delete);

@@ -4,8 +4,6 @@ use std::ops::Range;
 
 use serde_json::Value;
 
-use super::FIELD;
-
 struct Member {
     key: Range<usize>,
     value: Range<usize>,
@@ -104,19 +102,106 @@ impl Object {
     }
 }
 
-/// Pone (`Some`) o quita (`None`) una entrada de `skillOverrides`.
-pub(super) fn setOverride(text: &str, key: &str, value: Option<&str>) -> String {
+/// Pone (`Some`) o quita (`None`) un campo de primer nivel.
+pub(super) fn setField(text: &str, key: &str, value: Option<&Value>) -> String {
+    let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let Some(open) = text.find('{') else {
+        return match value {
+            Some(_) => setField(&format!("{{}}{newline}"), key, value),
+            None => text.to_owned(),
+        };
+    };
+    let root = scanObject(text, open);
+    match (root.find(text, key), value) {
+        (Some(index), Some(value)) => {
+            let range = root.members[index].value.clone();
+            format!("{}{value}{}", &text[..range.start], &text[range.end..])
+        }
+        (Some(index), None) => root.without(text, index),
+        (None, Some(value)) => {
+            let lead = match root.members.first() {
+                Some(first) => text[open + 1..first.key.start].to_owned(),
+                None => format!("{newline}  "),
+            };
+            root.with(text, &format!("{}: {value}", Value::from(key)), &lead, newline)
+        }
+        (None, None) => text.to_owned(),
+    }
+}
+
+/// Elementos de una lista, tratados como miembros sin nombre.
+fn scanArray(text: &str, open: usize) -> Object {
+    let bytes = text.as_bytes();
+    let mut members = Vec::new();
+    let mut at = skipSpace(bytes, open + 1);
+    while bytes.get(at).is_some_and(|byte| *byte != b']') {
+        let end = skipValue(bytes, at);
+        members.push(Member { key: at..at, value: at..end });
+        at = skipSpace(bytes, end);
+        if bytes.get(at) == Some(&b',') {
+            at = skipSpace(bytes, at + 1);
+        }
+    }
+    Object { open, members, close: at }
+}
+
+/// La lista `key` del objeto `field`, si existe.
+fn findArray(text: &str, field: &str, key: &str) -> Option<Object> {
+    let root = scanObject(text, text.find('{')?);
+    let object = scanObject(text, root.members[root.find(text, field)?].value.start);
+    Some(scanArray(text, object.members[object.find(text, key)?].value.start))
+}
+
+/// Añade un texto al final de una lista, que crea si hace falta.
+pub(super) fn addItem(text: &str, field: &str, key: &str, item: &str) -> String {
+    let item = Value::from(item).to_string();
+    if let Some(array) = findArray(text, field, key).filter(|array| !array.members.is_empty()) {
+        return array.with(text, &item, "", "");
+    }
+    // Una por línea, como las escribe Claude Code, si el archivo tiene varias.
+    let first = text.find('{').map(|open| (open, skipSpace(text.as_bytes(), open + 1)));
+    let lead = match first {
+        Some((open, first)) if text.as_bytes().get(first) == Some(&b'"') => &text[open + 1..first],
+        _ if text.contains("\r\n") => "\r\n  ",
+        _ => "\n  ",
+    };
+    let unit = lead.trim_start_matches(['\r', '\n']);
+    let list = if lead.contains('\n') {
+        format!("[{lead}{unit}{unit}{item}{lead}{unit}]")
+    } else {
+        format!("[{item}]")
+    };
+    setWritten(text, field, key, Some(&list))
+}
+
+/// Quita un elemento de una lista. Si se queda vacía, la quita también.
+pub(super) fn removeItem(text: &str, field: &str, key: &str, position: usize) -> String {
+    match findArray(text, field, key) {
+        Some(array) if array.members.len() > 1 => array.without(text, position),
+        Some(_) => setWritten(text, field, key, None),
+        None => text.to_owned(),
+    }
+}
+
+/// Pone (`Some`) o quita (`None`) una entrada del objeto `field`. Si se queda
+/// vacío, lo quita también.
+pub(super) fn setMember(text: &str, field: &str, key: &str, value: Option<&Value>) -> String {
+    setWritten(text, field, key, value.map(Value::to_string).as_deref())
+}
+
+/// `value` ya va escrito como JSON.
+fn setWritten(text: &str, field: &str, key: &str, value: Option<&str>) -> String {
     let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
     let Some(open) = text.find('{') else {
         return if value.is_some() {
-            setOverride(&format!("{{}}{newline}"), key, value)
+            setWritten(&format!("{{}}{newline}"), field, key, value)
         } else {
             text.to_owned()
         };
     };
     let root = scanObject(text, open);
     let inner =
-        root.find(text, FIELD).map(|index| (index, scanObject(text, root.members[index].value.start)));
+        root.find(text, field).map(|index| (index, scanObject(text, root.members[index].value.start)));
     let quotedKey = Value::from(key).to_string();
 
     let Some(value) = value else {
@@ -138,17 +223,17 @@ pub(super) fn setOverride(text: &str, key: &str, value: Option<&str>) -> String 
     let unit = lead.trim_start_matches(['\r', '\n']);
     let innerLead = if lead.contains('\n') { format!("{lead}{unit}") } else { String::new() };
     let innerEnd = if lead.contains('\n') { lead.as_str() } else { "" };
-    let member = format!("{quotedKey}: \"{value}\"");
+    let member = format!("{quotedKey}: {value}");
     match inner {
         Some((_, object)) => match object.find(text, key) {
             Some(position) => {
                 let range = object.members[position].value.clone();
-                format!("{}\"{value}\"{}", &text[..range.start], &text[range.end..])
+                format!("{}{value}{}", &text[..range.start], &text[range.end..])
             }
             None => object.with(text, &member, &innerLead, innerEnd),
         },
         None => {
-            let field = format!("\"{FIELD}\": {{{innerLead}{member}{innerEnd}}}");
+            let field = format!("{}: {{{innerLead}{member}{innerEnd}}}", Value::from(field));
             root.with(text, &field, &lead, newline)
         }
     }
@@ -157,6 +242,25 @@ pub(super) fn setOverride(text: &str, key: &str, value: Option<&str>) -> String 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const FIELD: &str = "skillOverrides";
+
+    fn setOverride(text: &str, key: &str, value: Option<&str>) -> String {
+        setMember(text, FIELD, key, value.map(Value::from).as_ref())
+    }
+
+    #[test]
+    fn setsAndRemovesPlainFields() {
+        for sample in ["{\n  \"a\": {\"language\": 1}\n}\n", "{\r\n\t\"a\": true\r\n}", "{\"a\":1}", "{}"] {
+            let set = setField(sample, "language", Some(&Value::from("a \"b\"")));
+            assert_eq!(serde_json::from_str::<Value>(&set).expect(&set)["language"], "a \"b\"");
+            let changed = setField(&set, "language", Some(&Value::Bool(false)));
+            assert_eq!(serde_json::from_str::<Value>(&changed).unwrap()["language"], false);
+            assert_eq!(setField(&changed, "language", None), sample);
+        }
+        assert_eq!(setField("", "a", Some(&Value::Bool(true))), "{\n  \"a\": true\n}\n");
+        assert_eq!(setField("", "a", None), "");
+    }
 
     #[test]
     fn addsAndRemovesWithoutTouchingTheRest() {
@@ -173,6 +277,26 @@ mod tests {
             assert_eq!(parsed[FIELD]["sub:una"], "off");
             assert_eq!(setOverride(&off, "sub:una", None), sample);
         }
+    }
+
+    #[test]
+    fn editsListsWithoutTouchingTheRest() {
+        let samples = [
+            "{\n  \"a\": [1, \"],\"]\n}\n",
+            "{\"a\":1}",
+            "{}",
+            "{\r\n\t\"permissions\": {\r\n\t\t\"deny\": [\"x\"]\r\n\t}\r\n}",
+            "{\n  \"permissions\": {\n    \"allow\": [\n      \"A(b, c)\",\n      \"D\"\n    ]\n  }\n}",
+        ];
+        for sample in samples {
+            let before = findArray(sample, "permissions", "allow").map_or(0, |array| array.members.len());
+            let added = addItem(sample, "permissions", "allow", "Bash(\"x\" [*])");
+            let parsed: Value = serde_json::from_str(&added).expect(&added);
+            assert_eq!(parsed["permissions"]["allow"][before], "Bash(\"x\" [*])");
+            assert_eq!(removeItem(&added, "permissions", "allow", before), sample);
+        }
+        let first = removeItem(samples[4], "permissions", "allow", 0);
+        assert_eq!(first, samples[4].replace("\"A(b, c)\",\n      ", ""));
     }
 
     #[test]

@@ -27,7 +27,8 @@ pub struct Conflict {
 /// Si ambas pueden estar disponibles en la misma sesión con nombre sin prefijo.
 fn shareSession(a: &Origin, b: &Origin) -> bool {
     match (a, b) {
-        (Origin::Synced | Origin::Plugin(_), _) | (_, Origin::Synced | Origin::Plugin(_)) => false,
+        (Origin::Synced | Origin::Plugin(_) | Origin::Builtin, _)
+        | (_, Origin::Synced | Origin::Plugin(_) | Origin::Builtin) => false,
         (Origin::Project(first), Origin::Project(second)) => first == second,
         _ => true,
     }
