@@ -1,5 +1,11 @@
 # Registro de cambios
 
+## 1.0.0 - 2026-12-29
+
+### Añadido
+
+- «Sustituir contenido», en el menú «Skill» y en el editor: cambia una skill que ya tienes pegando el texto nuevo o subiendo un `.md`, un `.txt` o un `.zip`. Conserva el nombre, y también la descripción si el contenido nuevo no trae otra. Un `.zip` sustituye la carpeta entera y avisa de los archivos que se quitarán. Guarda antes una copia, que puedes recuperar en «Historial».
+
 ## 0.9.0 - 2026-12-27
 
 ### Añadido
