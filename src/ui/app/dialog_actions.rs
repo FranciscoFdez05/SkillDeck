@@ -77,6 +77,7 @@ impl SkillDeckApp {
                 self.finish(result, texts.restored);
             }
             DialogAction::Import { level, replace } => self.importPackage(&level, replace),
+            DialogAction::ReplaceContents => self.replaceContents(),
             DialogAction::Export { skill } => self.exportSkill(&skill),
             DialogAction::ReplaceOnDisk if self.claude.is_some() => self.saveDocument(true),
             DialogAction::ReloadFromDisk if self.claude.is_some() => self.reloadOpenDocument(),

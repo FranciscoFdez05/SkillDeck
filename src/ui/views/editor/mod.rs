@@ -72,6 +72,7 @@ pub enum EditorAction {
     SaveVersion,
     CompareVersion(usize),
     AskRestore,
+    AskReplace,
     AskAssistant,
     CancelAssistant,
     ApplyProposal,
@@ -194,6 +195,16 @@ impl Editor {
                         .inner;
                     if improve.clicked() {
                         action = Some(EditorAction::AskAssistant);
+                    }
+                    // Con cambios sin guardar, se perderían al sustituirlo.
+                    let canReplace = !self.isDirty() && self.job.is_none();
+                    let replace = ui
+                        .add_enabled_ui(canReplace, |ui| {
+                            button(ui, palette, texts.replaceContents, ButtonStyle::Outline)
+                        })
+                        .inner;
+                    if replace.clicked() {
+                        action = Some(EditorAction::AskReplace);
                     }
                 }
                 if editing && button(ui, palette, texts.openFolder, ButtonStyle::Outline).clicked() {

@@ -525,6 +525,40 @@ fn openEditor(harness: &mut Harness<'static, App>, search: &str) {
     harness.run_steps(2);
 }
 
+#[test]
+fn replacesContentsByPastingOrUploading() {
+    let fixture = Fixture::new(Language::Spanish, ThemeChoice::Dark);
+    let mut harness = fixture.open(1240.0, 1400.0, false);
+    let target = "home/.claude/skills/revisar-textos/SKILL.md";
+    openEditor(&mut harness, "ortografia");
+    click(&mut harness, "Sustituir contenido");
+    harness.run_steps(4);
+    writeInField(&mut harness, Role::MultilineTextInput, "Contenido", "Texto pegado.");
+    // Con algo escrito, un archivo arrastrado no lo sustituye.
+    fixture.write("nuevo.md", "Texto subido.\n");
+    dropFiles(&mut harness, &[fixture.path("nuevo.md")]);
+    assert!(hasText(&harness, "Texto pegado."));
+    click(&mut harness, "Reemplazar");
+    assert!(fixture.read(target).starts_with("---\nname: revisar-textos\ndescription: "));
+    assert!(fixture.read(target).ends_with("\n---\n\nTexto pegado."));
+    // El editor enseña lo nuevo y no queda como cambio sin guardar.
+    assert!(hasText(&harness, &fixture.read(target)));
+    click(&mut harness, "Volver");
+
+    let command = harness.get_by_role_and_label(Role::ListItem, "/revisar-textos");
+    command.click();
+    harness.run_steps(3);
+    click(&mut harness, "Skill");
+    click(&mut harness, "Sustituir contenido...");
+    harness.run_steps(4);
+    dropFiles(&mut harness, &[fixture.path("nuevo.md")]);
+    harness.run_steps(4);
+    assert!(hasText(&harness, "Texto subido.\n"), "se ve antes de guardar");
+    assert!(fixture.read(target).ends_with("Texto pegado."), "falta confirmar");
+    click(&mut harness, "Reemplazar");
+    assert!(fixture.read(target).ends_with("\n---\n\nTexto subido.\n"));
+}
+
 fn askClaude(harness: &mut Harness<'static, App>) {
     click(harness, "Mejorar con IA");
     assert!(harness.query_by_label_contains("gasta cuota").is_some());
@@ -1125,6 +1159,14 @@ fn rendersScreens() {
     click(&mut harness, "Cancelar");
     click(&mut harness, "Ajustes");
     save(&mut harness, "settings-narrow.png");
+    click(&mut harness, "Cerrar");
+    typeInto(&mut harness, Role::TextInput, "ortografia");
+    click(&mut harness, "Editar");
+    save(&mut harness, "editor-narrow.png");
+    click(&mut harness, "Sustituir contenido");
+    save(&mut harness, "replace-narrow.png");
+    dropFiles(&mut harness, &[small.path("desplegar.zip")]);
+    save(&mut harness, "replace-upload-narrow.png");
 
     let dark = Fixture::new(Language::English, ThemeChoice::Dark);
     save(&mut dark.open(1240.0, 760.0, true), "gallery-dark.png");

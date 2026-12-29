@@ -27,7 +27,7 @@ A desktop app to view, create, organize and improve your Claude Code skills. It 
 - **Tags and favorites:** give each skill any tags you like and mark your favorites to see them first. They are stored in SkillDeck and never touch the skills.
 - **Repeated names:** warns you and explains which one Claude Code uses.
 - **Add skills:** write or paste the text, or upload a `.md`, a `.txt` or a `.zip` with the whole folder. SkillDeck adds any missing header and suggests a description. If the skill already exists, it asks before replacing it.
-- **Full management:** create, edit, duplicate, rename, copy, move and delete. Deleted skills go to the Recycle Bin.
+- **Full management:** create, edit, replace the contents, duplicate, rename, copy, move and delete. Deleted skills go to the Recycle Bin.
 - **Usage:** how many times each skill was used and when, from the local Claude Code logs. If it cannot understand them, it shows "No usage data".
 - **Tokens:** how many each skill has spent in total and on average per use, using the figures Claude Code records. Click the total in the details to see the breakdown. Subagents are not included.
 - **Set up Claude Code:** edit your `CLAUDE.md` files (how it should work, write classes, comment...) with example blocks or your own, create rules that are only read with certain files, fix or delete memory notes, manage plugins and change the most useful settings. Everything is backed up first.
@@ -96,7 +96,7 @@ powershell -ExecutionPolicy Bypass -File scripts\package.ps1
 1. When you open it, you will see your personal skills from `~/.claude/skills`.
 2. To see the skills of a project, go to **Settings > Add project** and choose its root folder.
 3. Click **Add skill** to create one or upload a file. You can also drag it onto the window.
-4. Click **Edit** to change a skill, or use the **Skill** menu (or right-click) for all other actions.
+4. Click **Edit** to change a skill. With **Replace contents**, in the editor or the **Skill** menu, you can paste new text or upload a `.md`, a `.txt` or a `.zip`; the `.zip` replaces the whole folder. Use the **Skill** menu (or right-click) for all other actions.
 5. If **Repeated name** appears, click it to see which one takes precedence.
 6. In the editor, open **Review** to see the warnings, **Versions** to save the skill as it is and come back to it later, and **History** to compare or recover the automatic backups. **Back up my skills** does not include versions or history.
 7. **Improve with AI** sends the text of `SKILL.md` to Claude through your Claude Code and uses your account's quota. It warns you before starting, never asks for or stores keys, and saves nothing until you click **Save**.

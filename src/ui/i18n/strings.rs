@@ -25,6 +25,24 @@ texts! {
     menuNotes: "Memoria de Claude...", "Claude memory...";
     menuEdit: "Editar...", "Edit...";
     menuVersions: "Versiones...", "Versions...";
+    menuUpdate: "Sustituir contenido...", "Replace contents...";
+    replaceContents: "Sustituir contenido", "Replace contents";
+    paste: "Pegar el texto", "Paste the text";
+    pasteHint: "Pega aquí el texto nuevo.", "Paste the new text here.";
+    pasteHelp:
+        "Sustituye el texto actual. Se conservan el nombre, los demás archivos y, si el texto nuevo no trae otra, la descripción.",
+        "Replaces the current text. The name, the other files and, unless the new text brings its own, the description are kept.";
+    wholeFolderHelp:
+        "Un .zip sustituye la carpeta entera de la skill. Se conserva su nombre.",
+        "A .zip replaces the whole skill folder. Its name is kept.";
+    removedFiles: "No están en el .zip y se quitarán:", "Not in the .zip, will be removed:";
+    updateBackup:
+        "Antes se guarda una copia, que puedes recuperar en Historial.",
+        "A backup is saved first. You can restore it from History.";
+    commandOneFile:
+        "Un comando es un solo archivo: sube un .md o un .txt, o un .zip que solo contenga su SKILL.md.",
+        "A command is a single file: upload a .md or a .txt, or a .zip that contains only its SKILL.md.";
+    contentsReplaced: "Contenido sustituido", "Contents replaced";
     menuView: "Ver...", "View...";
     menuSettings: "Ajustes...", "Settings...";
     quit: "Salir", "Exit";

@@ -27,7 +27,7 @@ Programa de escritorio para ver, crear, ordenar y mejorar tus skills de Claude C
 - **Etiquetas y favoritas:** ponle a cada skill las etiquetas que quieras y marca tus favoritas para verlas arriba. Se guardan en SkillDeck, sin tocar las skills.
 - **Nombres repetidos:** avisa y explica cuál usa Claude Code.
 - **Añadir skills:** escribe o pega el texto, o sube un `.md`, un `.txt` o un `.zip` con la carpeta completa. SkillDeck añade la cabecera que falte y propone una descripción. Si ya existe otra igual, pregunta antes de reemplazarla.
-- **Gestión completa:** crear, editar, duplicar, cambiar el nombre, copiar, mover y borrar. Lo borrado va a la papelera.
+- **Gestión completa:** crear, editar, sustituir el contenido por otro, duplicar, cambiar el nombre, copiar, mover y borrar. Lo borrado va a la papelera.
 - **Usos:** cuántas veces se ha usado cada skill y cuándo, según los registros locales de Claude Code. Si no los entiende, muestra «Sin datos de uso».
 - **Tokens:** cuántos ha gastado cada skill en total y de media por uso, con las cifras que anota Claude Code. Pulsa el total en la ficha para ver el desglose. No incluye los subagentes.
 - **Configurar Claude Code:** edita tus `CLAUDE.md` (cómo debe actuar, escribir las clases, comentar...) con bloques de ejemplo o los tuyos, crea reglas que solo se leen con ciertos archivos, corrige o borra las notas de la memoria, gestiona los plugins y cambia los ajustes más útiles. Con copia previa.
@@ -96,7 +96,7 @@ powershell -ExecutionPolicy Bypass -File scripts\package.ps1
 1. Al abrirlo verás tus skills personales, las de `~/.claude/skills`.
 2. Para ver las de un proyecto, entra en **Ajustes > Añadir proyecto** y elige su carpeta raíz.
 3. Pulsa **Añadir skill** para crear una o subir un archivo. También puedes arrastrarlo a la ventana.
-4. Pulsa **Editar** para cambiar una skill, o usa el menú **Skill** (o el botón derecho) para el resto de acciones.
+4. Pulsa **Editar** para cambiar una skill. Con **Sustituir contenido**, en el editor o en el menú **Skill**, puedes pegar un texto nuevo o subir un `.md`, un `.txt` o un `.zip`; el `.zip` cambia la carpeta entera. Usa el menú **Skill** (o el botón derecho) para el resto de acciones.
 5. Si aparece **Nombre repetido**, púlsalo para saber cuál tiene preferencia.
 6. En el editor, abre **Revisión** para ver los avisos, **Versiones** para guardar la skill tal como está y volver a ella más adelante, e **Historial** para comparar o recuperar las copias automáticas. **Guardar copia de mis skills** no incluye las versiones ni el historial.
 7. **Mejorar con IA** envía el texto de `SKILL.md` a Claude mediante tu Claude Code y gasta cuota de tu cuenta. Te avisa antes de empezar, no pide ni guarda claves y no guarda nada hasta que pulses **Guardar**.

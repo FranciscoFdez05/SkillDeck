@@ -20,6 +20,7 @@ mod cleanup_dialog;
 mod editor_dialogs;
 mod form;
 mod notes_dialog;
+mod replace_dialog;
 mod restore_dialog;
 mod settings;
 mod share_dialogs;
@@ -28,8 +29,8 @@ mod types;
 
 pub use types::{
     AddForm, AgentForm, BlocksForm, CleanupForm, Dialog, DialogAction, ImportForm, Leave, NameChange,
-    NotesForm, NotesTab, PermissionForm, RestoreForm, RuleForm, TagsForm, TrialForm, UpdateState,
-    UsageDetail,
+    NotesForm, NotesTab, PermissionForm, ReplaceForm, RestoreForm, RuleForm, TagsForm, TrialForm,
+    UpdateState, UsageDetail,
 };
 
 /// Margen interior de los diálogos.
@@ -57,6 +58,7 @@ impl DialogView<'_> {
         let width = match dialog {
             Dialog::Add(_)
             | Dialog::Import(_)
+            | Dialog::Replace(_)
             | Dialog::RestoreBackup(_)
             | Dialog::Cleanup(_)
             | Dialog::Blocks(_)
@@ -86,6 +88,7 @@ impl DialogView<'_> {
         // Lo escrito no se pierde por pulsar fuera sin querer.
         let hasText = match dialog {
             Dialog::Add(form) => !form.content.trim().is_empty(),
+            Dialog::Replace(form) => !form.content.trim().is_empty(),
             Dialog::Agent(form) => !form.description.trim().is_empty(),
             Dialog::Trial(form) => !form.request.trim().is_empty(),
             Dialog::Blocks(form) => form.result() != self.config.blocks,
@@ -219,6 +222,7 @@ impl DialogView<'_> {
             Dialog::Assistant { wishes } => self.assistant(ui, wishes),
             Dialog::Restore => self.restore(ui),
             Dialog::Import(form) => self.import(ui, form),
+            Dialog::Replace(form) => self.replaceContents(ui, form),
             Dialog::RestoreBackup(form) => self.restoreBackup(ui, form),
             Dialog::Cleanup(form) => self.cleanup(ui, form),
             Dialog::Rule(form) => self.rule(ui, form),

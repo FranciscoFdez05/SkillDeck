@@ -405,6 +405,62 @@ fn replacesOnlyWhenAskedAndKeepsABackup() {
     assert_eq!(fs::read_to_string(&source).unwrap(), "# Notas\n\nOrdena las notas.\n");
 }
 
+#[test]
+fn replacesTheContentsOfAnExistingSkill() {
+    let fixture = Fixture::new();
+    let old = "---\r\nname: notas\r\ndescription: Ordena notas.\r\n---\r\n\r\nviejo\r\n";
+    let file = fixture.write("home/.claude/skills/notas/SKILL.md", old);
+    let extra = fixture.write("home/.claude/skills/notas/extra.txt", "x");
+    let skill = fixture.find("notas");
+
+    // Sin cabecera: conserva nombre, descripción, finales de línea y archivos.
+    fixture.workspace.updateText(&skill, "nuevo\r\n").unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), old.replace("viejo", "nuevo"));
+    assert!(extra.exists());
+    let versions = fixture.workspace.history(&skill);
+    assert_eq!(versionText(&skill, &versions[0]).unwrap(), old);
+
+    // Un archivo suelto con otro nombre no cambia el de la skill.
+    let loose = fixture.write("otra.md", "---\nname: otra\ndescription: Nueva.\n---\n\nhola\n");
+    let package = package::read(&loose).unwrap();
+    assert!(fixture.workspace.removedBy(&skill, &package).unwrap().is_empty());
+    fixture.workspace.updateFrom(&skill, &package).unwrap();
+    let text = fs::read_to_string(&file).unwrap().replace("\r\n", "\n");
+    assert_eq!(text, "---\nname: notas\ndescription: Nueva.\n---\n\nhola\n");
+    assert!(extra.exists());
+
+    // Un .zip sustituye la carpeta entera.
+    let zip = fixture.root.path().join("otra.zip");
+    let files = [("SKILL.md".into(), b"zip\n".to_vec()), ("scripts/a.py".into(), b"print(1)".to_vec())];
+    fs::write(&zip, package::build("otra", &files).unwrap()).unwrap();
+    let package = package::read(&zip).unwrap();
+    assert_eq!(fixture.workspace.removedBy(&skill, &package).unwrap(), ["extra.txt"]);
+    fixture.workspace.updateFrom(&skill, &package).unwrap();
+    let text = fs::read_to_string(&file).unwrap();
+    assert_eq!(text, "---\nname: notas\ndescription: Nueva.\n---\n\nzip\n");
+    assert!(!extra.exists());
+    assert!(file.with_file_name("scripts").join("a.py").exists());
+    assert_eq!(fixture.workspace.history(&skill).len(), 3);
+}
+
+#[test]
+fn replacesDamagedFilesAndCommandsButNotReadOnlySkills() {
+    let fixture = Fixture::new();
+    let file = fixture.write("home/.claude/skills/rota/SKILL.md", "");
+    fs::write(&file, [0xff, 0xfe, 0x00]).unwrap();
+    let mut skill = fixture.find("rota");
+    fixture.workspace.updateText(&skill, "Hola.\n").unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), "---\nname: rota\ndescription: Hola.\n---\n\nHola.\n");
+    assert_eq!(fixture.workspace.history(&skill).len(), 1);
+
+    let command = fixture.write("home/.claude/commands/ramas.md", "vieja\n");
+    fixture.workspace.updateText(&fixture.find("ramas"), "nueva\n").unwrap();
+    assert_eq!(fs::read_to_string(command).unwrap(), "nueva\n", "sin cabecera añadida");
+
+    skill.origin = Origin::Plugin("x".into());
+    assert!(matches!(fixture.workspace.updateText(&skill, "otra"), Err(CoreError::ReadOnly)));
+}
+
 #[cfg(windows)]
 #[test]
 fn neverReplacesALink() {

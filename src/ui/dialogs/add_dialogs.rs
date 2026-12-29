@@ -61,7 +61,7 @@ impl DialogView<'_> {
         })
     }
 
-    fn upload(&self, ui: &mut Ui) -> Option<DialogAction> {
+    pub(super) fn upload(&self, ui: &mut Ui) -> Option<DialogAction> {
         let ViewContext { palette, texts, .. } = self.context;
         let hovering = ui.input(|input| !input.raw.hovered_files.is_empty());
         let mut action = None;

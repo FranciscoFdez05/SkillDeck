@@ -1,12 +1,14 @@
 //! Importar skills de un archivo y exportarlas en `.zip`.
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use super::{Level, Workspace};
+use super::{Level, Workspace, requireOwned};
 use crate::core::error::{CoreError, CoreResult};
 use crate::core::package::{self, MAX_BYTES, MAX_FILES, Package, PackageProblem};
 use crate::core::skill::draft;
+use crate::core::skill::frontmatter;
 use crate::core::skill::names::validateName;
 use crate::core::skill::{Kind, Skill};
 use crate::core::storage::files;
@@ -29,6 +31,46 @@ impl Workspace {
         let mut contents = vec![(main.path.as_str(), completed.as_bytes())];
         contents.extend(others.iter().map(|file| (file.path.as_str(), file.contents.as_slice())));
         self.place(level, name, &contents, replace)
+    }
+
+    /// Cambia el texto principal de una skill que ya existe. Los demás archivos
+    /// se quedan como están.
+    pub fn updateText(&self, skill: &Skill, text: &str) -> CoreResult<()> {
+        let (current, readable) = match files::readText(&skill.file) {
+            Ok(current) => (current, true),
+            // Un archivo dañado también se puede sustituir.
+            Err(CoreError::NotUtf8) => (String::new(), false),
+            Err(error) => return Err(error),
+        };
+        let updated = updatedText(skill, &current, &text.replace("\r\n", "\n"))?;
+        self.saveText(skill, &current, &updated, !readable).map(|_| ())
+    }
+
+    /// Cambia el contenido de una skill por el de un archivo ya revisado. Un
+    /// `.zip` sustituye la carpeta entera; lo demás, solo el texto principal.
+    pub fn updateFrom(&self, skill: &Skill, package: &Package) -> CoreResult<()> {
+        let [main, others @ ..] = &package.files[..] else { return Err(PackageProblem::NoSkill.into()) };
+        let text = main.text().ok_or(PackageProblem::NotText)?;
+        if !package.wholeFolder || skill.kind != Kind::Skill {
+            return self.updateText(skill, text);
+        }
+        requireOwned(skill)?;
+        let current = files::readText(&skill.file).unwrap_or_default();
+        let updated = updatedText(skill, &current, text)?;
+        let mut contents = vec![(main.path.as_str(), updated.as_bytes())];
+        contents.extend(others.iter().map(|file| (file.path.as_str(), file.contents.as_slice())));
+        self.placeAt(&skill.folder, &contents, true)
+    }
+
+    /// Archivos de la skill que desaparecerían al sustituirla por el paquete.
+    pub fn removedBy(&self, skill: &Skill, package: &Package) -> CoreResult<Vec<String>> {
+        if !package.wholeFolder || skill.kind != Kind::Skill {
+            return Ok(Vec::new());
+        }
+        let kept: HashSet<String> = package.files.iter().map(|file| file.path.to_lowercase()).collect();
+        let current = files::listFiles(&skill.folder, false)?;
+        let paths = current.iter().map(|path| path.to_string_lossy().replace('\\', "/"));
+        Ok(paths.filter(|path| !kept.contains(&path.to_lowercase())).collect())
     }
 
     /// Archivos que se exportarían, con su tamaño. Un enlace interno lo impide.
@@ -71,6 +113,22 @@ impl Workspace {
             package::build(skill.shortName(), &contents).map_err(|e| CoreError::io(destination, e))?;
         files::writeAtomic(destination, &bytes)
     }
+}
+
+/// Texto nuevo con el nombre que ya tenía la skill y, si no trae descripción, con
+/// la anterior. Un comando no necesita cabecera, así que se deja tal cual.
+fn updatedText(skill: &Skill, current: &str, text: &str) -> CoreResult<String> {
+    if skill.kind != Kind::Skill {
+        return Ok(text.to_owned());
+    }
+    let old = frontmatter::readMetadata(current);
+    let name = old.name.unwrap_or_else(|| skill.shortName().to_owned());
+    let trimmed = text.trim_start_matches(|c: char| c == '\u{feff}' || c.is_whitespace());
+    let description = frontmatter::readMetadata(trimmed)
+        .description
+        .or(old.description)
+        .unwrap_or_else(|| draft::proposeDescription(text));
+    draft::complete(text, &name, &description)
 }
 
 fn fileSize(path: &Path) -> CoreResult<u64> {

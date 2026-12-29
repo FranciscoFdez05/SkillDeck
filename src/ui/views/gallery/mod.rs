@@ -29,6 +29,8 @@ const SIDE_BY_SIDE_FROM: f32 = 820.0;
 pub enum SkillAction {
     Select,
     Edit,
+    /// Sustituir el contenido por otro pegado o de un archivo.
+    Replace,
     ShowVersions,
     OpenFolder,
     CopyCommand,

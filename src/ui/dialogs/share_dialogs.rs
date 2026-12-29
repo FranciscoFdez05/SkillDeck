@@ -77,7 +77,7 @@ impl DialogView<'_> {
 
     /// Todos los archivos, incluidos los que se quedan fuera. Al pulsar uno se
     /// ve su contenido.
-    fn fileList(&self, ui: &mut Ui, package: &Package, shown: &mut Option<usize>) {
+    pub(super) fn fileList(&self, ui: &mut Ui, package: &Package, shown: &mut Option<usize>) {
         let texts = self.context.texts;
         self.fieldLabel(ui, &format!("{} ({})", texts.files, package.files.len()));
         self.hint(ui, texts.filesHelp);

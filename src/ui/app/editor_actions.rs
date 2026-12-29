@@ -7,7 +7,7 @@ use crate::core::claude::assistant::{self, AssistantError, Proposal, Request};
 use crate::core::diff;
 use crate::core::error::{CoreError, CoreResult};
 use crate::core::workspace::versionText;
-use crate::ui::dialogs::{Dialog, Leave};
+use crate::ui::dialogs::{Dialog, Leave, ReplaceForm};
 use crate::ui::i18n::{assistantErrorText, issueText};
 use crate::ui::views::editor::{Comparison, Editor, EditorAction, Purpose, Tab, displayed};
 
@@ -54,6 +54,10 @@ impl SkillDeckApp {
                 }
             }
             EditorAction::AskRestore => self.openDialog(Dialog::Restore),
+            EditorAction::AskReplace => {
+                let form = ReplaceForm::new(editor.skill.clone());
+                self.openDialog(Dialog::Replace(form));
+            }
             EditorAction::AskAssistant => self.openDialog(Dialog::Assistant { wishes: String::new() }),
             EditorAction::CancelAssistant => editor.job = None,
             EditorAction::ApplyProposal => {

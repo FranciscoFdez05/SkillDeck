@@ -83,6 +83,32 @@ pub struct ImportForm {
     pub shown: Option<usize>,
 }
 
+/// Contenido nuevo para una skill que ya existe.
+pub struct ReplaceForm {
+    pub skill: Skill,
+    /// Se va a subir un archivo en vez de pegar el texto.
+    pub upload: bool,
+    pub content: String,
+    pub package: Option<Package>,
+    /// Archivos actuales que no están en el paquete.
+    pub removed: Vec<String>,
+    /// Archivo cuyo contenido se está viendo.
+    pub shown: Option<usize>,
+}
+
+impl ReplaceForm {
+    pub fn new(skill: Skill) -> Self {
+        Self {
+            skill,
+            upload: false,
+            content: String::new(),
+            package: None,
+            removed: Vec::new(),
+            shown: Some(0),
+        }
+    }
+}
+
 /// Copia de todas las skills, a falta de confirmar.
 pub struct RestoreForm {
     pub backup: FullBackup,
@@ -226,6 +252,7 @@ pub enum Dialog {
     Assistant { wishes: String },
     Restore,
     Import(ImportForm),
+    Replace(ReplaceForm),
     RestoreBackup(RestoreForm),
     Cleanup(CleanupForm),
     Notes(NotesForm),
@@ -279,6 +306,8 @@ pub enum DialogAction {
         level: Level,
         replace: bool,
     },
+    /// Con los datos del diálogo abierto.
+    ReplaceContents,
     Export {
         skill: Skill,
     },

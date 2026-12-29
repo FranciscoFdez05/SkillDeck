@@ -7,8 +7,8 @@ use eframe::egui;
 
 use super::SkillDeckApp;
 use crate::core::error::{CoreError, CoreResult};
-use crate::core::package;
-use crate::core::skill::{Skill, draft};
+use crate::core::package::{self, Package};
+use crate::core::skill::{Kind, Skill, draft};
 use crate::core::workspace::Level;
 use crate::ui::dialogs::{Dialog, ImportForm, TagsForm};
 use crate::ui::i18n::errorText;
@@ -68,9 +68,53 @@ impl SkillDeckApp {
         }
     }
 
+    /// Contenido nuevo, pegado o de un archivo, para una skill que ya existe.
+    pub(super) fn replaceContents(&mut self) {
+        let Some(Dialog::Replace(form)) = &self.dialog else { return };
+        let result = match &form.package {
+            Some(package) if form.upload => self.workspace.updateFrom(&form.skill, package),
+            _ => self.workspace.updateText(&form.skill, &form.content),
+        };
+        let replaced = result.is_ok();
+        self.finish(result, self.texts().contentsReplaced);
+        // Si se pidió desde el editor, enseña lo que hay ahora en el disco.
+        if replaced && let Some(editor) = &self.editor {
+            let file = &editor.skill.file;
+            let skill = self.skills.iter().find(|skill| skill.file == *file).unwrap_or(&editor.skill);
+            match Editor::open(skill.clone()) {
+                Ok(reopened) => self.editor = Some(reopened),
+                Err(error) => {
+                    self.editor = None;
+                    self.notifyError(&error);
+                }
+            }
+        }
+    }
+
+    /// Enseña el archivo elegido en el diálogo de sustituir, sin escribir nada.
+    fn reviewReplacement(&mut self, package: Package) {
+        let texts = self.texts();
+        let Some(Dialog::Replace(form)) = &mut self.dialog else { return };
+        if form.skill.kind == Kind::Command && package.files.len() > 1 {
+            self.dialogError = Some(texts.commandOneFile.to_owned());
+            return;
+        }
+        match self.workspace.removedBy(&form.skill, &package) {
+            Ok(removed) => {
+                form.removed = removed;
+                form.package = Some(package);
+                form.shown = Some(0);
+                form.upload = true;
+                self.dialogError = None;
+            }
+            Err(error) => self.dialogError = Some(errorText(self.config.language, &error)),
+        }
+    }
+
     /// Lee un archivo y enseña lo que contiene, sin copiar nada todavía.
     fn openPackage(&mut self, path: &Path) {
         match package::read(path) {
+            Ok(package) if matches!(self.dialog, Some(Dialog::Replace(_))) => self.reviewReplacement(package),
             Ok(package) => {
                 let mut form = ImportForm {
                     name: package.name.clone(),
@@ -106,13 +150,14 @@ impl SkillDeckApp {
         let dropped: Vec<PathBuf> =
             ctx.input(|input| input.raw.dropped_files.iter().map(|file| file.path().to_path_buf()).collect());
         // Con texto a medio escribir, el archivo lo sustituiría sin avisar.
-        let accepts = self.editor.is_none()
-            && self.claude.is_none()
-            && match &self.dialog {
-                None | Some(Dialog::Import(_)) => true,
-                Some(Dialog::Add(form)) => form.upload || form.content.trim().is_empty(),
-                _ => false,
-            };
+        let inGallery = self.editor.is_none() && self.claude.is_none();
+        let accepts = match &self.dialog {
+            None | Some(Dialog::Import(_)) => inGallery,
+            Some(Dialog::Add(form)) => inGallery && (form.upload || form.content.trim().is_empty()),
+            // También se abre desde el editor.
+            Some(Dialog::Replace(form)) => form.upload || form.content.trim().is_empty(),
+            _ => false,
+        };
         match &dropped[..] {
             _ if !accepts => {}
             [] => {}

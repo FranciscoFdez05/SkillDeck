@@ -7,7 +7,7 @@ use eframe::egui::{self, Ui};
 use super::{SkillDeckApp, viewContext};
 use crate::core::error::CoreError;
 use crate::core::skill::{Origin, Skill};
-use crate::ui::dialogs::{Dialog, NameChange};
+use crate::ui::dialogs::{Dialog, NameChange, ReplaceForm};
 use crate::ui::views::editor::{Editor, Tab};
 use crate::ui::views::gallery::{GalleryAction, GalleryView, SkillAction};
 
@@ -64,6 +64,7 @@ impl SkillDeckApp {
                 }
                 Err(error) => self.notifyError(&error),
             },
+            SkillAction::Replace => self.openDialog(Dialog::Replace(ReplaceForm::new(skill))),
             SkillAction::OpenFolder => self.openFolder(&skill.folder),
             SkillAction::CopyCommand => {
                 ctx.copy_text(skill.command);

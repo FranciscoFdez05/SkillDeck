@@ -90,6 +90,8 @@ pub struct Package {
     pub invalidHeader: bool,
     /// Nombre propuesto; vacío si ninguno vale.
     pub name: String,
+    /// Viene de un `.zip` con la carpeta entera, no de un solo archivo de texto.
+    pub wholeFolder: bool,
 }
 
 pub fn read(path: &Path) -> CoreResult<Package> {
@@ -117,10 +119,10 @@ fn single(contents: Vec<u8>, title: &str) -> Result<Package, PackageProblem> {
     let main = PackageFile { path: MAIN_FILE.to_owned(), contents };
     let text = main.text().ok_or(PackageProblem::NotText)?;
     let name = draft::proposeName(text).unwrap_or_else(|| draft::nameFrom(title));
-    Ok(describe(name, vec![main], Vec::new()))
+    Ok(describe(name, vec![main], Vec::new(), false))
 }
 
-fn describe(name: String, files: Vec<PackageFile>, ignored: Vec<String>) -> Package {
+fn describe(name: String, files: Vec<PackageFile>, ignored: Vec<String>, wholeFolder: bool) -> Package {
     let main = files[0].text().unwrap_or_default();
     Package {
         risks: findRisks(&files),
@@ -129,6 +131,7 @@ fn describe(name: String, files: Vec<PackageFile>, ignored: Vec<String>) -> Pack
         name,
         files,
         ignored,
+        wholeFolder,
     }
 }
 
@@ -152,7 +155,7 @@ fn parse(bytes: &[u8], zipName: &str) -> Result<Package, PackageProblem> {
         .find(|name| validateName(name).is_ok())
         .unwrap_or_default()
         .to_owned();
-    Ok(describe(name, files, ignored))
+    Ok(describe(name, files, ignored, true))
 }
 
 /// Lee todos los archivos. Basta una entrada peligrosa para rechazar el `.zip`.

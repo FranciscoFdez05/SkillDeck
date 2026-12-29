@@ -86,6 +86,7 @@ impl GalleryView<'_> {
         };
         let favorite = self.marks[index].favorite;
         item(ui, hasFile, if writable { texts.menuEdit } else { texts.menuView }, SkillAction::Edit);
+        item(ui, writable, texts.menuUpdate, SkillAction::Replace);
         item(ui, writable, texts.menuVersions, SkillAction::ShowVersions);
         item(ui, true, texts.copyCommand, SkillAction::CopyCommand);
         separator(ui);
