@@ -11,9 +11,9 @@ use crate::core::skill::Origin;
 use crate::core::storage::config::Language;
 pub use messages::{
     agentIssueText, assistantErrorText, backupText, cleanupText, conflictText, disabledText, errorText,
-    fieldHelp, issueText, linesText, measuredText, moreText, reasonText, restoredText, riskText,
-    ruleProblemText, ruleRiskText, sessionText, sizeText, tokensText, updateText, usageLabel, usageText,
-    wholeNumber,
+    fieldHelp, installErrorText, issueText, linesText, measuredText, moreText, reasonText, restoredText,
+    riskText, ruleProblemText, ruleRiskText, sessionText, sizeText, tokensText, updateText, usageLabel,
+    usageText, wholeNumber,
 };
 pub use strings::Texts;
 use strings::{ENGLISH, SPANISH};

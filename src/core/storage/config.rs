@@ -37,6 +37,8 @@ pub struct Config {
     pub theme: ThemeChoice,
     pub sortOrder: SortOrder,
     pub projects: Vec<PathBuf>,
+    /// Buscar una versión nueva al abrir. Se conecta a GitHub, así que se elige.
+    pub checkUpdates: bool,
     pub marks: Marks,
     /// Bloques propios para `CLAUDE.md` y las reglas.
     pub blocks: Vec<OwnBlock>,
@@ -50,6 +52,7 @@ impl Default for Config {
             theme: ThemeChoice::Light,
             sortOrder: SortOrder::Name,
             projects: Vec::new(),
+            checkUpdates: false,
             marks: Marks::default(),
             blocks: Vec::new(),
         }

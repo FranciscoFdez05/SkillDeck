@@ -71,3 +71,11 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\SkillDeck.exe"; Tasks: deskto
 
 [Run]
 Filename: "{app}\SkillDeck.exe"; Description: "{cm:LaunchProgram,SkillDeck}"; Flags: nowait postinstall skipifsilent
+; Al actualizar desde el propio programa (src\core\update.rs), que se cierra antes.
+Filename: "{app}\SkillDeck.exe"; Flags: nowait; Check: MustRelaunch
+
+[Code]
+function MustRelaunch: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:relaunch|0}') = '1');
+end;

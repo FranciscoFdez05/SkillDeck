@@ -65,6 +65,15 @@ impl DialogView<'_> {
             }
             self.showError(ui);
         });
+        groupBox(ui, palette, texts.updates, |ui| {
+            let mut enabled = self.config.checkUpdates;
+            if ui.checkbox(&mut enabled, texts.updateOnStart).changed() {
+                action = Some(DialogAction::SetCheckUpdates(enabled));
+            }
+            if self.withButton(ui, texts.updateCheckNow, |ui| self.hint(ui, texts.updateOnStartHelp)) {
+                action = Some(DialogAction::CheckUpdates);
+            }
+        });
         groupBox(ui, palette, texts.backups, |ui| {
             let folder = displayPath(&self.dataDir.join("backups"), home);
             if self.pathWithButton(ui, &folder, texts.openFolder) {

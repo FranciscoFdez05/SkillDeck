@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use eframe::egui;
+use skilldeck::core::update;
 use skilldeck::ui::app::{SkillDeckApp, System};
 
 mod cli;
@@ -18,6 +19,7 @@ fn main() {
         showFatal("No se encuentra la carpeta del usuario.\nThe user folder could not be found.");
         return;
     };
+    update::cleanUp(&paths.dataDir);
     let icon =
         eframe::icon_data::from_png_bytes(include_bytes!("../assets/logo-128.png")).unwrap_or_default();
     let options = eframe::NativeOptions {

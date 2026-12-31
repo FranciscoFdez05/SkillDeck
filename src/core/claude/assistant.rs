@@ -57,7 +57,7 @@ pub struct Job<T = Proposal> {
 
 impl<T: Send + 'static> Job<T> {
     /// Hace `work` en otro hilo. `onFinish` avisa a la interfaz.
-    pub(super) fn start(
+    pub(in crate::core) fn start(
         work: impl FnOnce(&AtomicBool) -> Result<T, AssistantError> + Send + 'static,
         onFinish: impl FnOnce() + Send + 'static,
     ) -> Self {

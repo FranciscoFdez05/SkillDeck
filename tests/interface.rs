@@ -18,7 +18,7 @@ use skilldeck::core::claude::assistant::AssistantError;
 use skilldeck::core::claude::blocks::OwnBlock;
 use skilldeck::core::claude::builtins::{LoadFn, build};
 use skilldeck::core::storage::config::{Config, Language, ThemeChoice};
-use skilldeck::core::update::UpdateError;
+use skilldeck::core::update::{Edition, InstallError, UpdateError};
 use skilldeck::ui::app::{Paths, SkillDeckApp, System};
 use tempfile::TempDir;
 
@@ -76,8 +76,25 @@ const FAKE_SYSTEM: System = System {
     findClaude: || OTHER_CLAUDE.with_borrow(Clone::clone).or_else(fakeClaude),
     loadBuiltins: |_| Ok(Vec::new()),
     checkUpdate: || LATEST_VERSION.lock().unwrap().clone(),
+    edition: || EDITION.get(),
+    downloadUpdate: |_, version, folder, _| match version {
+        "999.0.0" => Ok(folder.join("nueva.exe")),
+        _ => Err(InstallError::Corrupted),
+    },
+    installUpdate: |edition, file| {
+        INSTALLED.set(Some((edition, file.to_path_buf())));
+        Ok(())
+    },
     openPage: |_| Ok(()),
 };
+
+thread_local! {
+    static EDITION: Cell<Option<Edition>> = const { Cell::new(None) };
+    static INSTALLED: RefCell<Option<(Edition, PathBuf)>> = const { RefCell::new(None) };
+}
+
+/// Las pruebas que cambian `LATEST_VERSION` no pueden ir a la vez.
+static UPDATE_TESTS: Mutex<()> = Mutex::new(());
 
 /// Lo que «responde» GitHub. La consulta va en otro hilo.
 static LATEST_VERSION: Mutex<Result<String, UpdateError>> = Mutex::new(Err(UpdateError::NoRelease));
@@ -1622,7 +1639,65 @@ fn triesWhichSkillIsTriggered() {
 }
 
 #[test]
+fn installsUpdatesAndRetriesFailures() {
+    let _turn = UPDATE_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    EDITION.set(Some(Edition::Portable));
+    let fixture = Fixture::new(Language::Spanish, ThemeChoice::Light);
+    let mut harness = fixture.open(1240.0, 900.0, false);
+    *LATEST_VERSION.lock().unwrap() = Ok("998.0.0".into());
+    chooseMenu(&mut harness, "Ayuda", "Buscar actualizaciones...");
+    waitFor(&mut harness, |harness| harness.query_by_label("Actualizar ahora").is_some());
+    click(&mut harness, "Actualizar ahora");
+    waitFor(&mut harness, |harness| {
+        harness.query_by_label_contains("no coincide con la publicada").is_some()
+    });
+    assert!(harness.query_by_label("Actualizar ahora").is_some(), "se puede reintentar");
+    assert!(INSTALLED.with_borrow(Option::is_none));
+    click(&mut harness, "Cancelar");
+
+    *LATEST_VERSION.lock().unwrap() = Ok("999.0.0".into());
+    chooseMenu(&mut harness, "Ayuda", "Buscar actualizaciones...");
+    waitFor(&mut harness, |harness| harness.query_by_label("Actualizar ahora").is_some());
+    harness.get_by_role_and_label(Role::Button, "Actualizar ahora").click();
+    let started = Instant::now();
+    let mut closed = false;
+    while !closed {
+        assert!(started.elapsed() < Duration::from_secs(20), "no se cierra");
+        std::thread::sleep(Duration::from_millis(20));
+        harness.step();
+        let commands = &harness.output().viewport_output[&ViewportId::ROOT].commands;
+        closed = commands.contains(&ViewportCommand::Close);
+    }
+    let installed = INSTALLED.with_borrow(Clone::clone);
+    assert_eq!(installed, Some((Edition::Portable, fixture.path("data/updates/nueva.exe"))));
+}
+
+#[test]
+fn checksForUpdatesOnStartIfEnabled() {
+    let _turn = UPDATE_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    *LATEST_VERSION.lock().unwrap() = Ok("999.0.0".into());
+    let fixture = Fixture::new(Language::Spanish, ThemeChoice::Light);
+    let mut harness = fixture.open(1240.0, 900.0, false);
+    assert!(harness.query_by_label_contains("Hay una versión nueva").is_none(), "desactivado de serie");
+    click(&mut harness, "Ajustes");
+    // El diálogo tiene que terminar de colocarse.
+    harness.run_steps(8);
+    harness.get_by_label("Buscar al abrir SkillDeck").click();
+    harness.run_steps(3);
+    assert!(Config::load(&fixture.path("data")).checkUpdates);
+
+    let mut harness = fixture.open(1240.0, 900.0, false);
+    waitFor(&mut harness, |harness| harness.query_by_label_contains("Hay una versión nueva").is_some());
+    *LATEST_VERSION.lock().unwrap() = Err(UpdateError::Failed("sin red".into()));
+    let mut harness = fixture.open(1240.0, 900.0, false);
+    std::thread::sleep(Duration::from_millis(100));
+    harness.run_steps(4);
+    assert!(harness.query_by_label_contains("sin red").is_none(), "al abrir no molesta con errores");
+}
+
+#[test]
 fn checksForUpdatesOnlyWhenAsked() {
+    let _turn = UPDATE_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let fixture = Fixture::new(Language::Spanish, ThemeChoice::Light);
     let mut harness = fixture.open(1240.0, 900.0, false);
     let current = env!("CARGO_PKG_VERSION");
@@ -1688,5 +1763,14 @@ fn rendersNewTools() {
         click(&mut harness, "Probar");
         waitFor(&mut harness, |harness| harness.query_by_label("Usaría /changelog").is_some());
         save(&mut harness, &format!("tool-trial{suffix}.png"));
+        click(&mut harness, "Cancelar");
+        EDITION.set(Some(Edition::Installed));
+        *LATEST_VERSION.lock().unwrap() = Ok("999.0.0".into());
+        chooseMenu(&mut harness, "Ayuda", "Buscar actualizaciones...");
+        waitFor(&mut harness, |harness| harness.query_by_label("Actualizar ahora").is_some());
+        save(&mut harness, &format!("tool-update{suffix}.png"));
+        click(&mut harness, "Cancelar");
+        chooseMenu(&mut harness, "Herramientas", "Ajustes...");
+        save(&mut harness, &format!("tool-app-settings{suffix}.png"));
     }
 }

@@ -586,4 +586,13 @@ texts! {
     updates: "Actualizaciones", "Updates";
     updateChecking: "Consultando GitHub...", "Asking GitHub...";
     updateOpen: "Ir a la descarga", "Go to the download";
+    updateInstall: "Actualizar ahora", "Update now";
+    updateNews: "Ver novedades en GitHub", "See what's new on GitHub";
+    updateHelp:
+        "SkillDeck la descargará de GitHub, se cerrará y se volverá a abrir ya actualizado. Se conservan tus ajustes y tu historial.",
+        "SkillDeck will download it from GitHub, close and open again already updated. Your settings and history are kept.";
+    updateDownloading: "Descargando la versión", "Downloading version";
+    updateOnStart: "Buscar al abrir SkillDeck", "Check when SkillDeck opens";
+    updateOnStartHelp: "Solo avisa. No descarga nada sin preguntar.", "It only tells you. Nothing is downloaded without asking.";
+    updateCheckNow: "Buscar ahora", "Check now";
 }

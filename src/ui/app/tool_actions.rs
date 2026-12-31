@@ -1,6 +1,6 @@
-//! Prueba de activación de skills y búsqueda de versiones nuevas.
+//! Prueba de activación de skills y actualizaciones de SkillDeck.
 
-use std::sync::mpsc::{TryRecvError, channel};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use eframe::egui;
 
@@ -9,9 +9,9 @@ use crate::core::claude::assistant::AssistantError;
 use crate::core::claude::listing::listed;
 use crate::core::claude::trial::{self, Trial};
 use crate::core::error::CoreError;
-use crate::core::update::{RELEASES_PAGE, UpdateError};
+use crate::core::update::{self, InstallError, RELEASES_PAGE, UpdateError, isNewer};
 use crate::ui::dialogs::{Dialog, TrialForm, UpdateState};
-use crate::ui::i18n::assistantErrorText;
+use crate::ui::i18n::{assistantErrorText, installErrorText};
 
 impl SkillDeckApp {
     pub(super) fn openTrial(&mut self) {
@@ -63,7 +63,7 @@ impl SkillDeckApp {
     }
 
     /// Consulta la última versión en otro hilo.
-    pub(super) fn checkUpdates(&mut self, ctx: &egui::Context) {
+    pub(super) fn requestVersion(&self, ctx: &egui::Context) -> Receiver<Result<String, UpdateError>> {
         let (sender, receiver) = channel();
         let check = self.system.checkUpdate;
         let ctx = ctx.clone();
@@ -71,18 +71,82 @@ impl SkillDeckApp {
             let _ = sender.send(check());
             ctx.request_repaint();
         });
-        self.openDialog(Dialog::Update(UpdateState::Checking(receiver)));
+        receiver
     }
 
-    pub(super) fn pollUpdate(&mut self) {
-        let Some(Dialog::Update(state)) = &mut self.dialog else { return };
-        let UpdateState::Checking(receiver) = state else { return };
+    pub(super) fn checkUpdates(&mut self, ctx: &egui::Context) {
+        self.startupCheck = None;
+        self.openDialog(Dialog::Update(UpdateState::Checking(self.requestVersion(ctx))));
+    }
+
+    /// Solo avisa si hay una versión nueva, y espera a que no haya nada abierto.
+    pub(super) fn pollStartupCheck(&mut self) {
+        if self.dialog.is_some() || self.editor.is_some() || self.claude.is_some() {
+            return;
+        }
+        let Some(receiver) = &self.startupCheck else { return };
         let result = match receiver.try_recv() {
-            Ok(result) => result,
             Err(TryRecvError::Empty) => return,
-            Err(TryRecvError::Disconnected) => Err(UpdateError::Failed(String::new())),
+            result => result.ok(),
         };
-        *state = UpdateState::Done(result);
+        self.startupCheck = None;
+        if let Some(Ok(version)) = result
+            && isNewer(&version, env!("CARGO_PKG_VERSION"))
+        {
+            self.openDialog(Dialog::Update(UpdateState::Done(Ok(version), (self.system.edition)())));
+        }
+    }
+
+    pub(super) fn downloadUpdate(&mut self, ctx: &egui::Context) {
+        let Some(Dialog::Update(state)) = &mut self.dialog else { return };
+        let UpdateState::Done(Ok(version), Some(edition)) = state else { return };
+        let (version, edition) = (version.clone(), *edition);
+        let ctx = ctx.clone();
+        let job = update::startDownload(
+            self.system.downloadUpdate,
+            edition,
+            version.clone(),
+            &self.workspace.dataDir,
+            move || ctx.request_repaint(),
+        );
+        self.dialogError = None;
+        *state = UpdateState::Downloading { version, edition, job };
+    }
+
+    pub(super) fn pollUpdate(&mut self, ctx: &egui::Context) {
+        let Some(Dialog::Update(state)) = &mut self.dialog else { return };
+        match state {
+            UpdateState::Checking(receiver) => {
+                let result = match receiver.try_recv() {
+                    Ok(result) => result,
+                    Err(TryRecvError::Empty) => return,
+                    Err(TryRecvError::Disconnected) => Err(UpdateError::Failed(String::new())),
+                };
+                *state = UpdateState::Done(result, (self.system.edition)());
+            }
+            UpdateState::Downloading { version, edition, job } => {
+                let Some(result) = job.poll() else { return };
+                let (version, edition) = (version.clone(), *edition);
+                let result =
+                    result.unwrap_or_else(|_| Err(InstallError::Download(String::new()))).and_then(|file| {
+                        (self.system.installUpdate)(edition, &file)
+                            .map_err(|error| InstallError::Install(error.to_string()))
+                    });
+                match result {
+                    // La versión nueva se abre sola.
+                    Ok(()) => {
+                        self.dialog = None;
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                    // Vuelve a la pregunta, para poder reintentarlo.
+                    Err(error) => {
+                        *state = UpdateState::Done(Ok(version), Some(edition));
+                        self.dialogError = Some(installErrorText(self.config.language, &error));
+                    }
+                }
+            }
+            UpdateState::Done(..) => {}
+        }
     }
 
     pub(super) fn openReleases(&mut self) {

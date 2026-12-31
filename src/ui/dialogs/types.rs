@@ -17,7 +17,7 @@ use crate::core::skill::Skill;
 use crate::core::skill::precedence::Conflict;
 use crate::core::skill::templates::Template;
 use crate::core::storage::config::{Language, ThemeChoice};
-use crate::core::update::UpdateError;
+use crate::core::update::{Download, Edition, UpdateError};
 use crate::core::workspace::{BackupItem, FullBackup, ItemState, Level};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -207,8 +207,14 @@ pub struct TrialForm {
 
 pub enum UpdateState {
     Checking(Receiver<Result<String, UpdateError>>),
-    /// Última versión publicada.
-    Done(Result<String, UpdateError>),
+    /// Última versión publicada y cómo instalarla, si se puede.
+    Done(Result<String, UpdateError>, Option<Edition>),
+    /// Al cerrar el diálogo se cancela.
+    Downloading {
+        version: String,
+        edition: Edition,
+        job: Download,
+    },
 }
 
 /// Bloques propios. Hasta guardar se trabaja sobre una copia.
@@ -315,6 +321,7 @@ pub enum DialogAction {
     ReloadFromDisk,
     SetLanguage(Language),
     SetTheme(ThemeChoice),
+    SetCheckUpdates(bool),
     AddProject,
     RemoveProject(PathBuf),
     OpenBackups,
@@ -335,6 +342,8 @@ pub enum DialogAction {
     },
     /// Con los datos del diálogo abierto.
     StartTrial,
+    CheckUpdates,
+    DownloadUpdate,
     OpenReleases,
     /// Para la regla abierta.
     SetRuleFiles(Vec<String>),

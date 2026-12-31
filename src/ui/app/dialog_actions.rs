@@ -102,6 +102,10 @@ impl SkillDeckApp {
                 theme::apply(ctx, choice);
                 self.saveConfig();
             }
+            DialogAction::SetCheckUpdates(enabled) => {
+                self.config.checkUpdates = enabled;
+                self.saveConfig();
+            }
             DialogAction::AddProject => self.addProject(),
             DialogAction::RemoveProject(project) => {
                 self.config.projects.retain(|other| *other != project);
@@ -114,6 +118,8 @@ impl SkillDeckApp {
             DialogAction::CreateAgent => self.createAgent(),
             DialogAction::AddPermission { path, rule } => self.addPermission(&path, &rule),
             DialogAction::StartTrial => self.startTrial(ctx),
+            DialogAction::CheckUpdates => self.checkUpdates(ctx),
+            DialogAction::DownloadUpdate => self.downloadUpdate(ctx),
             DialogAction::OpenReleases => self.openReleases(),
             DialogAction::SetRuleFiles(patterns) => self.setRuleFiles(&patterns),
             DialogAction::SaveBlocks(blocks) => self.saveBlocks(blocks),

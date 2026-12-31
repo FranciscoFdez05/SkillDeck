@@ -14,7 +14,7 @@ use crate::core::skill::precedence::Rule;
 use crate::core::skill::review::{IssueKind, MAX_LINES, MAX_LISTING_CHARS};
 use crate::core::storage::config::Language;
 use crate::core::storage::files::displayPath;
-use crate::core::update::{UpdateError, isNewer};
+use crate::core::update::{InstallError, UpdateError, isNewer};
 
 /// Explica un conflicto nombrando siempre a la que se usa.
 pub fn conflictText(language: Language, rule: Rule, winner: &str) -> String {
@@ -321,6 +321,24 @@ pub fn updateText(language: Language, result: &Result<String, UpdateError>) -> (
         ),
     };
     (if language == Language::Spanish { spanish } else { english }, false)
+}
+
+/// Por qué no se ha podido actualizar.
+pub fn installErrorText(language: Language, error: &InstallError) -> String {
+    let (spanish, english) = match error {
+        InstallError::Download(detail) => (
+            format!("No se ha podido descargar. Comprueba la conexión. {detail}"),
+            format!("It could not be downloaded. Check your connection. {detail}"),
+        ),
+        InstallError::Corrupted => (
+            "La descarga no coincide con la publicada y no se ha instalado. Vuelve a intentarlo.".into(),
+            "The download does not match the published one and was not installed. Try again.".into(),
+        ),
+        InstallError::Install(detail) => {
+            (format!("No se ha podido instalar. {detail}"), format!("It could not be installed. {detail}"))
+        }
+    };
+    if language == Language::Spanish { spanish } else { english }
 }
 
 pub fn assistantErrorText(language: Language, error: &AssistantError) -> String {

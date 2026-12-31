@@ -85,13 +85,14 @@ impl DialogView<'_> {
                 ui.set_width(f32::min(width, maxWidth));
                 self.content(ui, dialog)
             });
-        // Lo escrito no se pierde por pulsar fuera sin querer.
+        // Lo escrito o lo que se está descargando no se pierde por pulsar fuera sin querer.
         let hasText = match dialog {
             Dialog::Add(form) => !form.content.trim().is_empty(),
             Dialog::Replace(form) => !form.content.trim().is_empty(),
             Dialog::Agent(form) => !form.description.trim().is_empty(),
             Dialog::Trial(form) => !form.request.trim().is_empty(),
             Dialog::Blocks(form) => form.result() != self.config.blocks,
+            Dialog::Update(UpdateState::Downloading { .. }) => true,
             _ => false,
         };
         let closing = modal.should_close() && !hasText;

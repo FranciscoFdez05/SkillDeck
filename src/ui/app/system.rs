@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use crate::core::claude::assistant::findClaude;
 use crate::core::claude::builtins::{self, LoadFn};
-use crate::core::update::{self, CheckFn};
+use crate::core::update::{self, CheckFn, DownloadFn, Edition, InstallFn};
 use crate::core::workspace::{TrashFn, systemTrash};
 
 /// Llamadas al sistema, sustituibles en las pruebas.
@@ -21,6 +21,10 @@ pub struct System {
     /// Skills integradas en Claude Code. Recibe una carpeta de trabajo.
     pub loadBuiltins: LoadFn,
     pub checkUpdate: CheckFn,
+    /// `None` si no se puede actualizar solo.
+    pub edition: fn() -> Option<Edition>,
+    pub downloadUpdate: DownloadFn,
+    pub installUpdate: InstallFn,
     /// Abre una página en el navegador.
     pub openPage: fn(&str) -> std::io::Result<()>,
 }
@@ -41,6 +45,9 @@ impl System {
             findClaude,
             loadBuiltins: builtins::load,
             checkUpdate: update::latestVersion,
+            edition: Edition::current,
+            downloadUpdate: update::download,
+            installUpdate: update::install,
             openPage: |page| std::process::Command::new("explorer.exe").arg(page).spawn().map(|_| ()),
         }
     }

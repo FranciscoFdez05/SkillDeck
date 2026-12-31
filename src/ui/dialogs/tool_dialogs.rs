@@ -134,12 +134,27 @@ impl DialogView<'_> {
                 });
                 self.cancelFooter(ui)
             }
-            UpdateState::Done(result) => {
+            UpdateState::Downloading { version, .. } => {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(format!("{} {version}...", texts.updateDownloading));
+                });
+                self.cancelFooter(ui)
+            }
+            UpdateState::Done(result, edition) => {
                 let (text, isNewer) = updateText(self.context.language, result);
                 ui.add(Label::new(text).wrap());
-                self.showError(ui);
                 if !isNewer {
                     return self.closeFooter(ui);
+                }
+                if edition.is_some() {
+                    self.hint(ui, texts.updateHelp);
+                    let page = button(ui, self.context.palette, texts.updateNews, ButtonStyle::Outline);
+                    self.showError(ui);
+                    let confirmed = self.footer(ui, texts.updateInstall, ButtonStyle::Primary, false, true);
+                    return confirmed
+                        .map(|yes| if yes { DialogAction::DownloadUpdate } else { DialogAction::Close })
+                        .or(page.clicked().then_some(DialogAction::OpenReleases));
                 }
                 self.footer(ui, texts.updateOpen, ButtonStyle::Primary, false, true)
                     .map(|confirmed| if confirmed { DialogAction::OpenReleases } else { DialogAction::Close })

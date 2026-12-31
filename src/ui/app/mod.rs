@@ -22,6 +22,7 @@ use crate::core::skill::precedence::{Conflict, findConflicts};
 use crate::core::storage::backup::Version;
 use crate::core::storage::config::Config;
 use crate::core::storage::marks::Mark;
+use crate::core::update::UpdateError;
 use crate::core::workspace::Workspace;
 
 mod add_actions;
@@ -79,6 +80,8 @@ pub struct SkillDeckApp {
     /// Pantalla «Claude Code». Nunca está abierta a la vez que el editor.
     claude: Option<ClaudePanel>,
     installation: Option<Installation>,
+    /// Búsqueda de versión nueva al abrir, si está activada.
+    startupCheck: Option<Receiver<Result<String, UpdateError>>>,
     dialog: Option<Dialog>,
     dialogError: Option<String>,
     notice: Option<Notice>,
@@ -115,6 +118,7 @@ impl SkillDeckApp {
             editor: None,
             claude: None,
             installation: None,
+            startupCheck: None,
             dialog: None,
             dialogError: None,
             notice: None,
@@ -123,6 +127,9 @@ impl SkillDeckApp {
         };
         app.refresh();
         app.startBuiltins(ctx);
+        if app.config.checkUpdates {
+            app.startupCheck = Some(app.requestVersion(ctx));
+        }
         app
     }
 
@@ -166,7 +173,8 @@ impl SkillDeckApp {
         self.pollBuiltins();
         self.pollInstallation();
         self.pollTrial();
-        self.pollUpdate();
+        self.pollStartupCheck();
+        self.pollUpdate(&ctx);
         self.handleDrops(&ctx);
 
         self.drawStatus(ui);
