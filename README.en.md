@@ -10,7 +10,7 @@
 <h1 align="center">SkillDeck</h1>
 
 <p align="center">
-	<a href="https://github.com/FranciscoFdez05/SkillDeck/releases/latest"><img src="https://img.shields.io/badge/version-1.0.0-3DDC97" alt="Version 1.0.0" /></a>
+	<a href="https://github.com/FranciscoFdez05/SkillDeck/releases/latest"><img src="https://img.shields.io/badge/version-1.1.0-3DDC97" alt="Version 1.1.0" /></a>
 	<a href="https://github.com/FranciscoFdez05/SkillDeck/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/FranciscoFdez05/SkillDeck/ci.yml?branch=main&label=CI&logo=github" alt="CI status" /></a>
 	<a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license" /></a>
 </p>
@@ -103,21 +103,21 @@ To build it:
 | 64-bit ARM (Snapdragon) | `win-arm64-setup` | `win-arm64-portable` |
 | 32-bit Intel or AMD | `win-x86-setup` | `win-x86-portable` |
 
-To update, run the new installer: it keeps your settings, tags, favorites and history. Uninstalling does not delete them either.
+To update, use **Help > Check for updates > Update now** or run the new installer. It keeps your settings, tags, favorites and history. Uninstalling does not delete them either.
 
 ### Portable
 
 1. Download the portable `.exe` for your computer.
 2. Put it in a folder you can write to and open it.
 
-It is a single file that works without installing anything. It keeps everything in the `data` folder beside it. To update, replace the `.exe` and keep that folder.
+It is a single file that works without installing anything. It keeps everything in the `data` folder beside it. To update, use **Help > Check for updates > Update now**, which keeps the file name, or replace the `.exe` and keep that folder.
 
 ### SmartScreen warning
 
 The executables are not signed, so Windows may show a warning: click **More info > Run anyway**. To check your download, compare this result with the line for that file in `SHA256SUMS`:
 
 ```powershell
-Get-FileHash .\SkillDeck-1.0.0-win-x64-setup.exe
+Get-FileHash .\SkillDeck-1.1.0-win-x64-setup.exe
 ```
 
 ### Build from source
@@ -156,7 +156,8 @@ powershell -ExecutionPolicy Bypass -File scripts\package.ps1
 | Replace the contents | **Replace contents**, in the editor or the **Skill** menu: paste a text or upload a `.md`, a `.txt` or a `.zip`. The `.zip` replaces the whole folder |
 | Share a skill | **Skill > Export**. Whoever receives it opens it with **Import** and reviews the warnings before confirming |
 | See what Claude knows about a project | **Claude memory** |
-| Look for a new version | **Help > Check for updates**. It only contacts GitHub at that moment |
+| Update SkillDeck | **Help > Check for updates**. If there is a new version, **Update now** downloads it from GitHub, installs it and opens the program again |
+| Look for new versions on opening | **Settings > Updates**. It is off by default; unless you turn it on, GitHub is only contacted when you ask |
 
 | Shortcut | Action |
 |---|---|
@@ -223,7 +224,7 @@ SkillDeck.exe --claude-dir C:\test\claude --data-dir C:\test\data
 - **Test which skill is triggered** is a prediction: in a real session Claude may choose another.
 - Skills from claude.ai are not restored from a backup, because Claude Code downloads them.
 - **Restore a backup** supports up to 500 MB uncompressed.
-- The portable version does not create shortcuts or update itself, and does not share settings, tags or history with the installed one.
+- The portable version does not create shortcuts and does not share settings, tags or history with the installed one.
 - The portable version carries SkillDeck's data, not your skills: it shows the ones on the computer where you open it. The project list, project tags and favorites, and all history depend on paths, so they may not match on another computer. Tags and favorites of your personal skills are kept.
 
 ### Common problems

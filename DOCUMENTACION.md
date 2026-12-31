@@ -2,12 +2,13 @@
 
 [English](DOCUMENTATION.en.md) · [README](README.md) · [Historial de cambios](CHANGELOG.md)
 
-Cómo está hecho SkillDeck 1.0.0 por dentro: arquitectura, formatos de datos, compilación, pruebas y publicación. Para instalarlo y usarlo, empieza por el [README](README.md).
+Cómo está hecho SkillDeck 1.1.0 por dentro: arquitectura, formatos de datos, compilación, pruebas y publicación. Para instalarlo y usarlo, empieza por el [README](README.md).
 
 - [Arquitectura](#arquitectura)
 - [Arranque y configuración](#arranque-y-configuración)
 - [Cómo funciona cada parte](#cómo-funciona-cada-parte)
 - [Uso de Claude Code](#uso-de-claude-code)
+- [Actualizaciones](#actualizaciones)
 - [Datos que guarda](#datos-que-guarda)
 - [Compilación](#compilación)
 - [Pruebas](#pruebas)
@@ -31,7 +32,7 @@ SkillDeck es un solo ejecutable de Windows escrito en Rust, con interfaz de [egu
 | `src/core/storage/` | Archivos, copias de seguridad, ajustes, etiquetas y favoritas |
 | `src/core/workspace/` | Acciones del usuario, que combinan lo anterior |
 | `src/core/package/` | Skills en `.zip`, con sus comprobaciones |
-| `src/core/cleanup.rs`, `diff.rs`, `update.rs` | Limpieza, diferencias entre textos y búsqueda de versiones nuevas |
+| `src/core/cleanup.rs`, `diff.rs`, `update.rs` | Limpieza, diferencias entre textos y búsqueda e instalación de versiones nuevas |
 | `src/ui/app/` | Estado de la aplicación y acciones de cada pantalla |
 | `src/ui/views/` | Pantallas: lista, editor y «Configurar Claude» |
 | `src/ui/dialogs/` | Ventanas modales |
@@ -218,7 +219,19 @@ SkillDeck busca `claude.exe` o `claude.cmd` en el `PATH` y en `~/.local/bin`. Lo
 
 Las tres primeras usan `--safe-mode`, para no ejecutar hooks ni servidores MCP. **Mejorar con IA** y **Probar qué skill se activa** desactivan además las herramientas, así que Claude solo recibe y devuelve texto. Al cancelar se cierra el proceso y los que haya abierto.
 
-La única conexión propia de SkillDeck es **Buscar actualizaciones**: consulta la página de la última release en GitHub con el `curl.exe` de Windows. No descarga nada.
+## Actualizaciones
+
+La única conexión propia de SkillDeck es **Buscar actualizaciones**: consulta la página de la última release en GitHub con el `curl.exe` de Windows. Lo hace al pulsarlo o, si activas **Ajustes > Actualizaciones**, también al abrir. No descarga nada sin preguntar.
+
+**Actualizar ahora** descarga el archivo de la misma arquitectura y comprueba que coincide con `SHA256SUMS`. Esto detecta descargas dañadas, pero no sustituye a una firma: los dos archivos salen de la misma release.
+
+| Versión | Cómo se actualiza |
+|---|---|
+| Instalada | Ejecuta el instalador con `/SILENT /relaunch=1`. `/relaunch=1` es propio de `installer/SkillDeck.iss` y vuelve a abrir SkillDeck |
+| Portable | Cambia el nombre del `.exe` abierto a `.exe.old`, pone el nuevo en su sitio y lo abre. El `.old` se borra después |
+| Compilada desde el código | No se actualiza sola: lleva a la página de descarga |
+
+SkillDeck se considera instalado si tiene `unins000.exe` a su lado. Los nombres de los archivos de la release y `SHA256SUMS` no deben cambiar, porque las versiones ya instaladas los buscan así.
 
 ## Datos que guarda
 
@@ -227,6 +240,7 @@ La única conexión propia de SkillDeck es **Buscar actualizaciones**: consulta 
 | `config.json` | Ajustes, etiquetas, favoritas y bloques |
 | `usage.json` | Usos y tokens leídos de los registros |
 | `backups/` | Historial y versiones |
+| `updates/` | Descarga de una versión nueva. Se borra al volver a abrir SkillDeck |
 | `claude/` | Carpeta vacía en la que se ejecuta Claude Code |
 
 ### Historial y versiones
@@ -324,7 +338,7 @@ Todas usan carpetas temporales. Algunas no se ejecutan por defecto:
 |---|---|
 | `cargo test --test interface renders -- --ignored` | Genera imágenes de la interfaz en `target/ui`. Necesita tarjeta gráfica |
 | `cargo test --test interface realTrash -- --ignored` | Usa la papelera de Windows y retira después lo que deja |
-| `cargo test --lib realGitHubAnswers -- --ignored` | Consulta GitHub |
+| `cargo test --lib realGitHub -- --ignored` | Consulta GitHub y descarga la última versión, sin instalarla |
 | `cargo test --test assistant realClaudeListsItsBuiltins -- --ignored` | Pide la lista al Claude Code instalado |
 | `cargo test --test assistant realClaudeImprovesASample -- --ignored` | Mejora una skill de ejemplo. **Gasta cuota de tu cuenta** |
 

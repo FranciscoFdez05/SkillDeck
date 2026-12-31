@@ -2,12 +2,13 @@
 
 [Español](DOCUMENTACION.md) · [README](README.en.md) · [Changelog](CHANGELOG.md)
 
-How SkillDeck 1.0.0 works inside: architecture, data formats, building, testing and publishing. To install and use it, start with the [README](README.en.md).
+How SkillDeck 1.1.0 works inside: architecture, data formats, building, testing and publishing. To install and use it, start with the [README](README.en.md).
 
 - [Architecture](#architecture)
 - [Startup and configuration](#startup-and-configuration)
 - [How each part works](#how-each-part-works)
 - [Use of Claude Code](#use-of-claude-code)
+- [Updates](#updates)
 - [Stored data](#stored-data)
 - [Building](#building)
 - [Tests](#tests)
@@ -31,7 +32,7 @@ SkillDeck is a single Windows executable written in Rust, with an [egui](https:/
 | `src/core/storage/` | Files, backups, settings, tags and favorites |
 | `src/core/workspace/` | User actions, which combine all of the above |
 | `src/core/package/` | Skills in `.zip` files, with their checks |
-| `src/core/cleanup.rs`, `diff.rs`, `update.rs` | Cleanup, differences between texts and the check for new versions |
+| `src/core/cleanup.rs`, `diff.rs`, `update.rs` | Cleanup, differences between texts and checking for and installing new versions |
 | `src/ui/app/` | Application state and the actions of each screen |
 | `src/ui/views/` | Screens: list, editor and "Set up Claude" |
 | `src/ui/dialogs/` | Modal windows |
@@ -218,7 +219,19 @@ SkillDeck looks for `claude.exe` or `claude.cmd` in the `PATH` and in `~/.local/
 
 The first three use `--safe-mode`, so no hooks or MCP servers are run. **Improve with AI** and **Test which skill is triggered** also turn off the tools, so Claude only receives and returns text. Canceling closes the process and any others it opened.
 
-The only connection SkillDeck makes itself is **Check for updates**: it asks for the latest release page on GitHub with the `curl.exe` that comes with Windows. It downloads nothing.
+## Updates
+
+The only connection SkillDeck makes itself is **Check for updates**: it asks for the latest release page on GitHub with the `curl.exe` that comes with Windows. It does so when you click it or, if you turn on **Settings > Updates**, also on opening. It downloads nothing without asking.
+
+**Update now** downloads the file for the same architecture and checks that it matches `SHA256SUMS`. This detects damaged downloads, but it does not replace a signature: both files come from the same release.
+
+| Version | How it updates |
+|---|---|
+| Installed | It runs the installer with `/SILENT /relaunch=1`. `/relaunch=1` is specific to `installer/SkillDeck.iss` and opens SkillDeck again |
+| Portable | It renames the open `.exe` to `.exe.old`, puts the new one in its place and opens it. The `.old` file is deleted afterwards |
+| Built from source | It does not update itself: it takes you to the download page |
+
+SkillDeck counts as installed if `unins000.exe` is beside it. The names of the release files and `SHA256SUMS` must not change, because versions already installed look for them.
 
 ## Stored data
 
@@ -227,6 +240,7 @@ The only connection SkillDeck makes itself is **Check for updates**: it asks for
 | `config.json` | Settings, tags, favorites and blocks |
 | `usage.json` | Uses and tokens read from the logs |
 | `backups/` | History and versions |
+| `updates/` | Download of a new version. Deleted when SkillDeck opens again |
 | `claude/` | Empty folder where Claude Code is run |
 
 ### History and versions
@@ -324,7 +338,7 @@ They all use temporary folders. Some do not run by default:
 |---|---|
 | `cargo test --test interface renders -- --ignored` | Creates images of the interface in `target/ui`. Needs a graphics card |
 | `cargo test --test interface realTrash -- --ignored` | Uses the Windows Recycle Bin and then removes what it leaves |
-| `cargo test --lib realGitHubAnswers -- --ignored` | Contacts GitHub |
+| `cargo test --lib realGitHub -- --ignored` | Contacts GitHub and downloads the latest version, without installing it |
 | `cargo test --test assistant realClaudeListsItsBuiltins -- --ignored` | Asks the installed Claude Code for the list |
 | `cargo test --test assistant realClaudeImprovesASample -- --ignored` | Improves a sample skill. **Uses your account's quota** |
 

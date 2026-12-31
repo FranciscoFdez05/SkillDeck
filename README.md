@@ -10,7 +10,7 @@
 <h1 align="center">SkillDeck</h1>
 
 <p align="center">
-	<a href="https://github.com/FranciscoFdez05/SkillDeck/releases/latest"><img src="https://img.shields.io/badge/versi%C3%B3n-1.0.0-3DDC97" alt="Versión 1.0.0" /></a>
+	<a href="https://github.com/FranciscoFdez05/SkillDeck/releases/latest"><img src="https://img.shields.io/badge/versi%C3%B3n-1.1.0-3DDC97" alt="Versión 1.1.0" /></a>
 	<a href="https://github.com/FranciscoFdez05/SkillDeck/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/FranciscoFdez05/SkillDeck/ci.yml?branch=main&label=CI&logo=github" alt="Estado del CI" /></a>
 	<a href="LICENSE"><img src="https://img.shields.io/badge/licencia-MIT-blue" alt="Licencia MIT" /></a>
 </p>
@@ -103,21 +103,21 @@ Para compilarlo:
 | ARM de 64 bits (Snapdragon) | `win-arm64-setup` | `win-arm64-portable` |
 | Intel o AMD de 32 bits | `win-x86-setup` | `win-x86-portable` |
 
-Para actualizar, ejecuta el instalador nuevo: conserva tus ajustes, etiquetas, favoritas e historial. Al desinstalar tampoco se borran.
+Para actualizar, usa **Ayuda > Buscar actualizaciones > Actualizar ahora** o ejecuta el instalador nuevo. Conserva tus ajustes, etiquetas, favoritas e historial. Al desinstalar tampoco se borran.
 
 ### Portable
 
 1. Descarga el `.exe` portable de tu equipo.
 2. Ponlo en una carpeta donde puedas escribir y ábrelo.
 
-Es un solo archivo que funciona sin instalar nada. Lo guarda todo en la carpeta `data`, a su lado. Para actualizar, sustituye el `.exe` y conserva esa carpeta.
+Es un solo archivo que funciona sin instalar nada. Lo guarda todo en la carpeta `data`, a su lado. Para actualizar, usa **Ayuda > Buscar actualizaciones > Actualizar ahora**, que mantiene el nombre del archivo, o sustituye el `.exe` y conserva esa carpeta.
 
 ### Aviso de SmartScreen
 
 Los ejecutables no están firmados, así que Windows puede mostrar un aviso: pulsa **Más información > Ejecutar de todas formas**. Para comprobar la descarga, compara este resultado con la línea de ese archivo en `SHA256SUMS`:
 
 ```powershell
-Get-FileHash .\SkillDeck-1.0.0-win-x64-setup.exe
+Get-FileHash .\SkillDeck-1.1.0-win-x64-setup.exe
 ```
 
 ### Compilar desde el código
@@ -156,7 +156,8 @@ powershell -ExecutionPolicy Bypass -File scripts\package.ps1
 | Cambiar el contenido por otro | **Sustituir contenido**, en el editor o en el menú **Skill**: pega un texto o sube un `.md`, un `.txt` o un `.zip`. El `.zip` cambia la carpeta entera |
 | Compartir una skill | **Skill > Exportar**. Quien la reciba la abre con **Importar** y revisa los avisos antes de confirmar |
 | Consultar lo que Claude sabe de un proyecto | **Memoria de Claude** |
-| Buscar una versión nueva | **Ayuda > Buscar actualizaciones**. Consulta GitHub solo en ese momento |
+| Actualizar SkillDeck | **Ayuda > Buscar actualizaciones**. Si hay una versión nueva, **Actualizar ahora** la descarga de GitHub, la instala y vuelve a abrir el programa |
+| Buscar versiones nuevas al abrir | **Ajustes > Actualizaciones**. Está desactivado de serie; si no lo activas, solo se consulta GitHub cuando lo pides |
 
 | Atajo | Acción |
 |---|---|
@@ -223,7 +224,7 @@ SkillDeck.exe --claude-dir C:\prueba\claude --data-dir C:\prueba\datos
 - **Probar qué skill se activa** es una predicción: en una sesión real Claude puede elegir otra.
 - Las skills de claude.ai no se restauran desde una copia, porque las descarga Claude Code.
 - **Restaurar copia** admite hasta 500 MB sin comprimir.
-- La versión portable no crea accesos directos ni se actualiza sola, y no comparte ajustes, etiquetas ni historial con la instalada.
+- La versión portable no crea accesos directos y no comparte ajustes, etiquetas ni historial con la instalada.
 - La portable lleva los datos de SkillDeck, no tus skills: muestra las del equipo donde la abras. La lista de proyectos, sus etiquetas y favoritas y todo el historial dependen de las rutas, así que en otro equipo pueden no coincidir. Las etiquetas y favoritas de tus skills personales sí se mantienen.
 
 ### Problemas frecuentes

@@ -1,5 +1,12 @@
 # Registro de cambios
 
+## 1.1.0 - 2026-12-31
+
+### Añadido
+
+- «Actualizar ahora», en «Ayuda > Buscar actualizaciones»: descarga la versión nueva de GitHub, comprueba que coincide con la publicada, la instala y vuelve a abrir SkillDeck. Funciona con la versión instalada y con la portable, y conserva tus ajustes y tu historial. Antes solo abría la página de descarga. Para pasar de la 1.0.0 a la 1.1.0 aún tienes que descargarla tú; las siguientes ya se instalan desde el programa.
+- «Ajustes > Actualizaciones»: busca versiones nuevas al abrir SkillDeck. Está desactivado de serie y solo avisa.
+
 ## 1.0.0 - 2026-12-29
 
 ### Añadido
